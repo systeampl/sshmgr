@@ -5,6 +5,13 @@ All notable changes to sshmgr are documented here. The project follows
 
 ## Unreleased
 
+### Fixes
+
+- `sshmgr kvm`: support NanoKVM firmware 2.5.x, which returns the login token
+  only as a `nano-kvm-token` cookie and lists addresses under `ips`. Older
+  firmware (2.1.x, token in `data.token`) keeps working. Login errors now name
+  the 2.5.x lockout codes.
+
 ### Security and reliability
 
 - Harden SSH key rotation with key-only verification, rollback, config-before-

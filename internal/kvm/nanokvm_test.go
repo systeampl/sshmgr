@@ -204,3 +204,68 @@ func decryptCryptoJS(t *testing.T, urlEncoded, passphrase string) string {
 	n := int(pt[len(pt)-1]) // strip PKCS7
 	return string(pt[:len(pt)-n])
 }
+
+// nanoServerV25 mimics firmware 2.5.x: login answers data null and sets the
+// token only as an HttpOnly cookie; /api/vm/info lists addresses under "ips".
+func nanoServerV25(t *testing.T, loginCode string, gotCookie *string) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if loginCode == "0" {
+			http.SetCookie(w, &http.Cookie{Name: "nano-kvm-token", Value: "tok25", Path: "/", HttpOnly: true})
+		}
+		w.Write([]byte(`{"code":` + loginCode + `,"msg":"x","data":null}`))
+	})
+	mux.HandleFunc("/api/vm/gpio", func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("nano-kvm-token"); err == nil {
+			*gotCookie = c.Value
+		}
+		w.Write([]byte(`{"code":0}`))
+	})
+	mux.HandleFunc("/api/vm/info", func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("nano-kvm-token"); err != nil || c.Value != "tok25" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Write([]byte(`{"code":0,"msg":"success","data":{"ips":[{"name":"eth0","addr":"10.13.13.220","version":"IPv4","type":"Wired"}],"mdns":"kvm-x.local","application":"2.5.4"}}`))
+	})
+	return httptest.NewServer(mux)
+}
+
+func TestNanoKVMV25CookieLogin(t *testing.T) {
+	var cookie string
+	srv := nanoServerV25(t, "0", &cookie)
+	defer srv.Close()
+
+	if err := mustNano(t, srv.URL).Reset(context.Background()); err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+	if cookie != "tok25" {
+		t.Fatalf("token from Set-Cookie must be sent back, got %q", cookie)
+	}
+}
+
+func TestNanoKVMV25StatusIPs(t *testing.T) {
+	var cookie string
+	srv := nanoServerV25(t, "0", &cookie)
+	defer srv.Close()
+
+	got, err := mustNano(t, srv.URL).Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if !strings.Contains(got, "fw 2.5.4") || !strings.Contains(got, "ip 10.13.13.220") {
+		t.Fatalf("status summary wrong: %q", got)
+	}
+}
+
+func TestNanoKVMV25LockedHint(t *testing.T) {
+	var cookie string
+	srv := nanoServerV25(t, "-5", &cookie)
+	defer srv.Close()
+
+	err := mustNano(t, srv.URL).Reset(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "account locked") {
+		t.Fatalf("expected locked hint, got %v", err)
+	}
+}

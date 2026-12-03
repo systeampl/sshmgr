@@ -29,14 +29,15 @@ const (
 	// loginKey is the CryptoJS passphrase the NanoKVM web frontend uses to
 	// obfuscate the password on HTTP devices.
 	loginKey = "nanokvm-sipeed-2024"
-	// authCookie is where the device expects the JWT back (it does NOT Set-Cookie;
-	// the web client copies data.token into this cookie itself).
+	// authCookie carries the JWT on every call. Firmware up to 2.1.x returns the
+	// token in data.token and the client sets this cookie itself; 2.5.x returns
+	// data null and sends the token only as an HttpOnly Set-Cookie.
 	authCookie = "nano-kvm-token"
 )
 
 // nanoKVM drives a Sipeed NanoKVM over its HTTP API. Login returns a JWT in
-// data.token (no Set-Cookie); the driver sends it back as the nano-kvm-token
-// cookie on every subsequent call. The password is encrypted client-side with
+// data.token (old firmware) or in Set-Cookie (2.5.x); the driver sends it back
+// as the nano-kvm-token cookie on every subsequent call. The password is encrypted client-side with
 // CryptoJS's OpenSSL-compatible AES-256-CBC. Login is lazy.
 type nanoKVM struct {
 	client *http.Client
@@ -80,23 +81,47 @@ func (n *nanoKVM) ensureAuth(ctx context.Context) error {
 		return fmt.Errorf("encrypt kvm password: %w", err)
 	}
 	var resp apiResp
-	if err := n.post(ctx, "/api/auth/login", map[string]string{"username": n.user, "password": enc}, &resp); err != nil {
+	cookies, err := n.postCookies(ctx, "/api/auth/login", map[string]string{"username": n.user, "password": enc}, &resp)
+	if err != nil {
 		return fmt.Errorf("kvm login: %w", err)
 	}
 	if resp.Code != 0 {
-		return fmt.Errorf("kvm login rejected (code %d) %s", resp.Code, resp.Msg)
+		return fmt.Errorf("kvm login rejected (code %d%s) %s", resp.Code, loginCodeHint(resp.Code), resp.Msg)
 	}
 	var tok struct {
 		Token string `json:"token"`
 	}
-	if err := json.Unmarshal(resp.Data, &tok); err != nil {
-		return fmt.Errorf("decode kvm login token: %w", err)
+	if len(resp.Data) > 0 {
+		if err := json.Unmarshal(resp.Data, &tok); err != nil {
+			return fmt.Errorf("decode kvm login token: %w", err)
+		}
 	}
 	if tok.Token == "" {
-		return errors.New("kvm login returned no token")
+		for _, c := range cookies {
+			if c.Name == authCookie && c.Value != "" {
+				tok.Token = c.Value
+				break
+			}
+		}
+	}
+	if tok.Token == "" {
+		return errors.New("kvm login returned no token (neither data.token nor nano-kvm-token cookie)")
 	}
 	n.token = tok.Token
 	return nil
+}
+
+// loginCodeHint names the login error codes used by NanoKVM 2.5.x.
+func loginCodeHint(code int) string {
+	switch code {
+	case -2:
+		return ", invalid user"
+	case -4:
+		return ", device locked after failed logins"
+	case -5:
+		return ", account locked after failed logins"
+	}
+	return ""
 }
 
 func (n *nanoKVM) gpio(ctx context.Context, kind string, durationMS int) error {
@@ -132,7 +157,10 @@ func (n *nanoKVM) Status(ctx context.Context) (string, error) {
 	var info struct {
 		Application string `json:"application"`
 		IP          string `json:"ip"`
-		Mdns        string `json:"mdns"`
+		IPs         []struct {
+			Addr string `json:"addr"`
+		} `json:"ips"`
+		Mdns string `json:"mdns"`
 	}
 	if err := json.Unmarshal(resp.Data, &info); err != nil {
 		return "", fmt.Errorf("decode /api/vm/info: %w", err)
@@ -141,8 +169,18 @@ func (n *nanoKVM) Status(ctx context.Context) (string, error) {
 	if info.Application != "" {
 		parts = append(parts, "fw "+info.Application)
 	}
-	if info.IP != "" {
-		parts = append(parts, "ip "+info.IP)
+	ip := info.IP
+	if ip == "" {
+		var addrs []string
+		for _, a := range info.IPs {
+			if a.Addr != "" {
+				addrs = append(addrs, a.Addr)
+			}
+		}
+		ip = strings.Join(addrs, ",")
+	}
+	if ip != "" {
+		parts = append(parts, "ip "+ip)
 	}
 	if info.Mdns != "" {
 		parts = append(parts, info.Mdns)
@@ -153,16 +191,21 @@ func (n *nanoKVM) Status(ctx context.Context) (string, error) {
 func (n *nanoKVM) WebURL() string { return n.base }
 
 func (n *nanoKVM) post(ctx context.Context, path string, body any, out *apiResp) error {
+	_, err := n.postCookies(ctx, path, body, out)
+	return err
+}
+
+func (n *nanoKVM) postCookies(ctx context.Context, path string, body any, out *apiResp) ([]*http.Cookie, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.base+path, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return n.do(req, out)
+	return n.doCookies(req, out)
 }
 
 func (n *nanoKVM) get(ctx context.Context, path string, out *apiResp) error {
@@ -174,24 +217,29 @@ func (n *nanoKVM) get(ctx context.Context, path string, out *apiResp) error {
 }
 
 func (n *nanoKVM) do(req *http.Request, out *apiResp) error {
+	_, err := n.doCookies(req, out)
+	return err
+}
+
+func (n *nanoKVM) doCookies(req *http.Request, out *apiResp) ([]*http.Cookie, error) {
 	if n.token != "" {
 		req.AddCookie(&http.Cookie{Name: authCookie, Value: n.token})
 	}
 	r, err := n.client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer r.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if r.StatusCode/100 != 2 {
-		return fmt.Errorf("HTTP %d: %s", r.StatusCode, snippet(data))
+		return nil, fmt.Errorf("HTTP %d: %s", r.StatusCode, snippet(data))
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("decode response: %w", err)
+			return nil, fmt.Errorf("decode response: %w", err)
 		}
 	}
-	return nil
+	return r.Cookies(), nil
 }
 
 // encryptPassword reproduces CryptoJS.AES.encrypt(password, passphrase).toString()
