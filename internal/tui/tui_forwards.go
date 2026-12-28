@@ -56,7 +56,7 @@ func (s *uiState) openForwardMenu(alias string) {
 			desc = desc + "  ·  " + sourceTag
 		}
 		list.AddItem(
-			fmt.Sprintf("[saved]   %s   -%s %s", p.Name, p.Type, p.Spec),
+			tview.Escape(fmt.Sprintf("[saved]   %s   -%s %s", p.Name, p.Type, p.Spec)),
 			desc, 0,
 			func() { runProfile(p.Type, p.Spec, p.Alias) },
 		)
@@ -69,7 +69,7 @@ func (s *uiState) openForwardMenu(alias string) {
 		e := e
 		sec := "last used " + e.LastUsed
 		list.AddItem(
-			fmt.Sprintf("[recent]  -%s %s", e.Type, e.Spec),
+			tview.Escape(fmt.Sprintf("[recent]  -%s %s", e.Type, e.Spec)),
 			sec, 0,
 			func() { runProfile(e.Type, e.Spec, alias) },
 		)
@@ -83,7 +83,7 @@ func (s *uiState) openForwardMenu(alias string) {
 		e := e
 		age := time.Since(e.StartedAt).Round(time.Second)
 		list.AddItem(
-			fmt.Sprintf("[active]  -%s %s   pid %d   age %s", e.Type, e.Spec, e.PID, age),
+			tview.Escape(fmt.Sprintf("[active]  -%s %s   pid %d   age %s", e.Type, e.Spec, e.PID, age)),
 			e.Source+"  ·  "+e.Backend,
 			0,
 			// Enter on an active row asks to stop it rather than relaunching

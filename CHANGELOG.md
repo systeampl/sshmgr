@@ -5,6 +5,16 @@ All notable changes to sshmgr are documented here. The project follows
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-28
+
+### Fixes
+
+- The file manager, exec results and drift report keep the chosen theme. They
+  fell back to the default colours unless `SSHMGR_THEME` was set.
+- Drift report and forwards list: `[baseline]`, `[saved]`, `[recent]` and
+  `[active]` were taken for colour tags, so the labels disappeared and the
+  selected row could not be read.
+
 ## 1.0.0 - 2026-12-28
 
 ### Fixes

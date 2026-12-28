@@ -71,10 +71,10 @@ func ShowDriftReport(title, cmd string, groups []exec.OutputGroup) ExecChoice {
 		sel := groups[cursor]
 		if cursor == baseline {
 			body := theme.Current.AccentBTag() + "(this is the baseline group)[-]\n\n" +
-				theme.Current.DimTag() + groupLabel(base, baseline) + "[-]\n\n" +
+				theme.Current.DimTag() + tview.Escape(groupLabel(base, baseline)) + "[-]\n\n" +
 				tview.Escape(base.Output)
 			detail.SetText(body)
-			detail.SetTitle(" " + groupLabel(sel, cursor) + " · [baseline] ")
+			detail.SetTitle(tview.Escape(" " + groupLabel(sel, cursor) + " · [baseline] "))
 		} else {
 			body := unifiedDiff(
 				splitLines(base.Output), splitLines(sel.Output),
@@ -83,7 +83,7 @@ func ShowDriftReport(title, cmd string, groups []exec.OutputGroup) ExecChoice {
 				3, true,
 			)
 			detail.SetText(body)
-			detail.SetTitle(" " + groupLabel(sel, cursor) + " vs baseline ")
+			detail.SetTitle(tview.Escape(" " + groupLabel(sel, cursor) + " vs baseline "))
 		}
 		detail.ScrollToBeginning()
 		detailFooter.SetText(driftDetailFooter())
@@ -233,7 +233,8 @@ func driftRowLine(g exec.OutputGroup, i, baseline int, label func(exec.OutputGro
 	case i != baseline:
 		suffix = "  ⚠ drift"
 	}
-	return prefix + label(g, i) + suffix
+	// tview takes "[baseline]" and brackets in server output for colour tags.
+	return tview.Escape(prefix + label(g, i) + suffix)
 }
 
 func driftOverviewFooter(cmd string, n int) string {
