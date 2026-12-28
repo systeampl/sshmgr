@@ -228,8 +228,12 @@ var ansiSequence = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\
 // asksSomething matches words of password, MFA and confirmation prompts.
 var asksSomething = regexp.MustCompile(`(?i)pass|code|\bpin\b|token|otp|duo|verif|confirm|continue|enter|option|select|choose|press|log ?in|user ?name|y(es)?/n`)
 
-// mayBeCustomPrompt accepts a last line only with a positive sign of a shell: a
-// path or user@host in it, a zsh "%" at the end, or no words at all (an arrow).
+// shellShaped matches a line that starts with user@host or a path, after an
+// optional "(venv)" and "[", and the zsh default "host%".
+var shellShaped = regexp.MustCompile(`^(\([\w.-]+\) ?)?(\[?([\w.-]+@[\w.-]+|~|/)|[\w.-]+%$)`)
+
+// mayBeCustomPrompt accepts a last line only when it is shaped like a prompt
+// (see shellShaped) or has no letters at all (an arrow).
 // Everything else may be an MFA or password question in any language, so it is
 // refused and the chain stops.
 func mayBeCustomPrompt(tail []byte) bool {
@@ -245,7 +249,7 @@ func mayBeCustomPrompt(tail []byte) bool {
 	if bytes.ContainsRune([]byte(".,:;?!)]"), rune(last)) || isASCIIWord(last) {
 		return false
 	}
-	return last == '%' || bytes.ContainsAny(line, "~/@") || !bytes.ContainsFunc(line, unicode.IsLetter)
+	return shellShaped.Match(line) || !bytes.ContainsFunc(line, unicode.IsLetter)
 }
 
 func isASCIIWord(c byte) bool {
