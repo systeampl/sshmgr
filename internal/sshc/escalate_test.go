@@ -334,6 +334,9 @@ func TestRunEscalationStopsWithoutAPrompt(t *testing.T) {
 		"banner":       "\r\nLast login: Mon Dec 28\r\n",
 		"mfa question": "\r\nPasscode or option (1-1): ",
 		"mfa push":     "\r\nPushed a login request to your device...",
+		"mfa arrow":    "\r\nEnter passcode > ",
+		"choice":       "\r\nConfirm? [Y/n] ",
+		"brackets":     "\r\nWhich role [admin] ",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -593,18 +593,37 @@ func knownHostKeyAlgorithms(addr string) []string {
 		return nil
 	}
 	var known, rest []string
-	for _, algo := range ssh.SupportedAlgorithms().HostKeys {
-		stored := slices.ContainsFunc(keyErr.Want, func(k knownhosts.KnownKey) bool {
-			t := k.Key.Type()
-			return algo == t || t == ssh.KeyAlgoRSA && (algo == ssh.KeyAlgoRSASHA256 || algo == ssh.KeyAlgoRSASHA512)
-		})
-		if stored {
+	// The same set as the library default; old devices only offer ssh-rsa.
+	all := append(ssh.SupportedAlgorithms().HostKeys, ssh.KeyAlgoRSA, ssh.CertAlgoRSAv01, ssh.InsecureCertAlgoDSAv01)
+	for _, algo := range all {
+		if slices.ContainsFunc(keyErr.Want, func(k knownhosts.KnownKey) bool { return algorithmFits(algo, k) }) {
 			known = append(known, algo)
 		} else {
 			rest = append(rest, algo)
 		}
 	}
 	return append(known, rest...)
+}
+
+// algorithmFits tells whether a server that answers with algo can match the
+// known_hosts entry k. An @cert-authority entry holds the key of the authority,
+// so it fits certificates of any type and no plain key.
+func algorithmFits(algo string, k knownhosts.KnownKey) bool {
+	isCert := strings.Contains(algo, "-cert-")
+	if isAuthorityLine(k.Filename, k.Line) {
+		return isCert
+	}
+	t := k.Key.Type()
+	return algo == t || t == ssh.KeyAlgoRSA && (algo == ssh.KeyAlgoRSASHA256 || algo == ssh.KeyAlgoRSASHA512)
+}
+
+func isAuthorityLine(path string, number int) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	lines := bytes.Split(data, []byte("\n"))
+	return number > 0 && number <= len(lines) && bytes.HasPrefix(bytes.TrimSpace(lines[number-1]), []byte("@cert-authority"))
 }
 
 func knownHostsPath() (string, error) {

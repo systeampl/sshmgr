@@ -69,12 +69,17 @@ func serveSSH(t *testing.T, keys ...ssh.Signer) string {
 
 func dialKnown(t *testing.T, addr string, known ...ssh.Signer) error {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "known_hosts")
 	var lines strings.Builder
 	for _, k := range known {
 		lines.WriteString(knownhosts.Line([]string{knownhosts.Normalize(addr)}, k.PublicKey()) + "\n")
 	}
-	if err := os.WriteFile(path, []byte(lines.String()), 0o600); err != nil {
+	return dialLines(t, addr, lines.String())
+}
+
+func dialLines(t *testing.T, addr, lines string) error {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SSHMGR_KNOWN_HOSTS", path)
@@ -125,6 +130,38 @@ func TestChangedHostKeyIsStillRefused(t *testing.T) {
 		err := dialKnown(t, addr, newSigner(t, kind))
 		if err == nil || !strings.Contains(err.Error(), "host key mismatch") {
 			t.Errorf("stored %s key differs: want a mismatch, got %v", kind, err)
+		}
+	}
+}
+
+// Old network devices sign with ssh-rsa (SHA-1) only.
+func TestKnownLegacyRSAHostStillConnects(t *testing.T) {
+	key := newSigner(t, "rsa")
+	legacy, err := ssh.NewSignerWithAlgorithms(key.(ssh.AlgorithmSigner), []string{ssh.KeyAlgoRSA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dialKnown(t, serveSSH(t, legacy), key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The server has a certificate and the plain key; only the authority is known.
+func TestHostKnownByItsAuthority(t *testing.T) {
+	ca := newSigner(t, "ed25519")
+	for _, kind := range []string{"ed25519", "ecdsa"} {
+		key := newSigner(t, kind)
+		cert := &ssh.Certificate{Key: key.PublicKey(), CertType: ssh.HostCert, ValidPrincipals: []string{"127.0.0.1"}, ValidBefore: ssh.CertTimeInfinity}
+		if err := cert.SignCert(rand.Reader, ca); err != nil {
+			t.Fatal(err)
+		}
+		signer, err := ssh.NewCertSigner(cert, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := serveSSH(t, signer, key)
+		if err := dialLines(t, addr, "@cert-authority "+knownhosts.Line([]string{knownhosts.Normalize(addr)}, ca.PublicKey())+"\n"); err != nil {
+			t.Errorf("%s certificate: %v", kind, err)
 		}
 	}
 }

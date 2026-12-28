@@ -224,21 +224,24 @@ func (e *expectInspector) settle(timeout, custom time.Duration) error {
 // ansiSequence matches colour and mode codes (CSI) and window titles (OSC).
 var ansiSequence = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)")
 
+// asksSomething matches words of password, MFA and confirmation prompts.
+var asksSomething = regexp.MustCompile(`(?i)pass|code|\bpin\b|token|otp|duo|verif|confirm|continue|enter|option|select|choose|press|log ?in|user ?name|y(es)?/n`)
+
 // mayBeCustomPrompt accepts last lines such as "~ >" or a line ending in an
-// arrow. It refuses an empty line, questions and plain text: those are banners,
-// password or MFA prompts.
+// arrow. It refuses an empty line, questions, choices and plain text: those are
+// banners, password or MFA prompts. When in doubt it refuses, so the chain stops.
 func mayBeCustomPrompt(tail []byte) bool {
 	line := tail
 	if i := bytes.LastIndexAny(line, "\r\n"); i >= 0 {
 		line = line[i+1:]
 	}
 	line = bytes.TrimRight(line, " \t")
-	if len(line) == 0 {
+	if len(line) == 0 || asksSomething.Match(line) {
 		return false
 	}
 	last := line[len(line)-1]
 	isText := last >= '0' && last <= '9' || last >= 'a' && last <= 'z' || last >= 'A' && last <= 'Z'
-	return !isText && !bytes.ContainsRune([]byte(".,:;?!"), rune(last))
+	return !isText && !bytes.ContainsRune([]byte(".,:;?!)]"), rune(last))
 }
 
 // looksLikeShellPrompt is deliberately conservative. Silence after arbitrary
