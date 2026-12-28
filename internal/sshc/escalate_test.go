@@ -335,6 +335,8 @@ func TestRunEscalationStopsWithoutAPrompt(t *testing.T) {
 		"mfa question": "\r\nPasscode or option (1-1): ",
 		"mfa push":     "\r\nPushed a login request to your device...",
 		"mfa arrow":    "\r\nEnter passcode > ",
+		"mfa word":     "\r\nMFA challenge > ",
+		"other lang":   "\r\nPodaj kod > ",
 		"choice":       "\r\nConfirm? [Y/n] ",
 		"brackets":     "\r\nWhich role [admin] ",
 	} {
@@ -366,7 +368,7 @@ func TestSettleAcceptsPrompts(t *testing.T) {
 	for _, prompt := range []string{
 		"appadmin@web:~$ ",
 		"\x1b]0;web\x07\x1b[01;32mroot@web\x1b[0m:~# \x1b[0m",
-		"~ \xe2\x9d\xaf ", "web% ", "[web] > ",
+		"~ \xe2\x9d\xaf ", "web% ", "appadmin@web ~> ", "/srv/app > ",
 	} {
 		insp := newExpectInspector(io.Discard)
 		insp.watch()

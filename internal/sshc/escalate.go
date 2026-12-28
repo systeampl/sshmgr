@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/systeampl/sshmgr/internal/config"
 	"github.com/systeampl/sshmgr/internal/secret"
@@ -215,7 +216,7 @@ func (e *expectInspector) settle(timeout, custom time.Duration) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no shell prompt after the password within %s", timeout)
+			return fmt.Errorf("no shell prompt recognised after the password within %s, run the remaining steps by hand", timeout)
 		}
 		time.Sleep(quiet / 5)
 	}
@@ -227,21 +228,28 @@ var ansiSequence = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\
 // asksSomething matches words of password, MFA and confirmation prompts.
 var asksSomething = regexp.MustCompile(`(?i)pass|code|\bpin\b|token|otp|duo|verif|confirm|continue|enter|option|select|choose|press|log ?in|user ?name|y(es)?/n`)
 
-// mayBeCustomPrompt accepts last lines such as "~ >" or a line ending in an
-// arrow. It refuses an empty line, questions, choices and plain text: those are
-// banners, password or MFA prompts. When in doubt it refuses, so the chain stops.
+// mayBeCustomPrompt accepts a last line only with a positive sign of a shell: a
+// path or user@host in it, a zsh "%" at the end, or no words at all (an arrow).
+// Everything else may be an MFA or password question in any language, so it is
+// refused and the chain stops.
 func mayBeCustomPrompt(tail []byte) bool {
 	line := tail
 	if i := bytes.LastIndexAny(line, "\r\n"); i >= 0 {
 		line = line[i+1:]
 	}
-	line = bytes.TrimRight(line, " \t")
+	line = bytes.TrimSpace(line)
 	if len(line) == 0 || asksSomething.Match(line) {
 		return false
 	}
 	last := line[len(line)-1]
-	isText := last >= '0' && last <= '9' || last >= 'a' && last <= 'z' || last >= 'A' && last <= 'Z'
-	return !isText && !bytes.ContainsRune([]byte(".,:;?!)]"), rune(last))
+	if bytes.ContainsRune([]byte(".,:;?!)]"), rune(last)) || isASCIIWord(last) {
+		return false
+	}
+	return last == '%' || bytes.ContainsAny(line, "~/@") || !bytes.ContainsFunc(line, unicode.IsLetter)
+}
+
+func isASCIIWord(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // looksLikeShellPrompt is deliberately conservative. Silence after arbitrary

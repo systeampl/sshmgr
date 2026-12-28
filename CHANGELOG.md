@@ -5,6 +5,8 @@ All notable changes to sshmgr are documented here. The project follows
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-28
+
 ### Fixes
 
 - Tags: resolving a host no longer writes into the loaded config. With tags on
@@ -14,6 +16,8 @@ All notable changes to sshmgr are documented here. The project follows
   input that arrives too early, so on a slow host the second step was lost.
   When no shell prompt appears (an MFA question, for example) the chain stops
   instead of typing into it. The same applies to `login_steps` at connect.
+  Prompts that end in `$`, `#` or `%`, or show a path or `user@host`, are
+  recognised.
 - Host keys: ask a server for the key type stored in `known_hosts`, as OpenSSH
   does. A host known by its Ed25519 key that also has an ECDSA key was reported
   as a possible man-in-the-middle attack.
