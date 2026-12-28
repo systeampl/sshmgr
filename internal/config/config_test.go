@@ -5,6 +5,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -492,5 +493,23 @@ func TestHostConfigRedactedDoesNotMutateSource(t *testing.T) {
 	}
 	if original.Password != "host-secret" || original.LoginSteps[0].Response != "step-secret" || original.KVM.Password != "kvm-secret" {
 		t.Fatal("Redacted mutated the source config")
+	}
+}
+
+// Resolving a host must not write into the loaded config: the merged tags used
+// to reuse the backing array of the host's own tags, so tags got lost.
+func TestResolveHostKeepsOwnTags(t *testing.T) {
+	cfg := &Config{
+		Groups: map[string]GroupDefaults{"edge": {Tags: []string{"edge"}}},
+		Hosts:  map[string]HostConfig{"waw": {Host: "waw.lan", Groups: []string{"edge"}, Tags: []string{"pl"}}},
+	}
+	for i := 0; i < 50; i++ {
+		h, _ := cfg.ResolveHost("waw")
+		if got := strings.Join(h.Tags, " "); got != "edge pl" {
+			t.Fatalf("round %d: tags = %q, want %q", i, got, "edge pl")
+		}
+		if own := cfg.Hosts["waw"].Tags; len(own) != 1 || own[0] != "pl" {
+			t.Fatalf("round %d: the config itself changed: %v", i, own)
+		}
 	}
 }

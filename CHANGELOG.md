@@ -5,8 +5,22 @@ All notable changes to sshmgr are documented here. The project follows
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-28
+
 ### Fixes
 
+- Tags: resolving a host no longer writes into the loaded config. With tags on
+  both a host and its group, the host's own tags could disappear from the TUI
+  and be lost on the next save.
+- `~r`: wait for the new shell before sending the next login step. `su` drops
+  input that arrives too early, so on a slow host the second step was lost.
+  When no shell prompt appears (an MFA question, for example) the chain stops
+  instead of typing into it. The same applies to `login_steps` at connect.
+  Prompts that end in `$`, `#` or `%`, or start with a path or `user@host`, are
+  recognised.
+- Host keys: ask a server for the key type stored in `known_hosts`, as OpenSSH
+  does. A host known by its Ed25519 key that also has an ECDSA key was reported
+  as a possible man-in-the-middle attack.
 - `sshmgr kvm`: support NanoKVM firmware 2.5.x, which returns the login token
   only as a `nano-kvm-token` cookie and lists addresses under `ips`. Older
   firmware (2.1.x, token in `data.token`) keeps working. Login errors now name
@@ -14,6 +28,8 @@ All notable changes to sshmgr are documented here. The project follows
 
 ### Security and reliability
 
+- Build with Go 1.26.12, which fixes known vulnerabilities in the standard
+  library.
 - Harden SSH key rotation with key-only verification, rollback, config-before-
   removal ordering, encrypted-key agent support, per-target serialization, and
   a real OpenSSH Docker integration test.

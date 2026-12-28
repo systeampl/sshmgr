@@ -661,7 +661,7 @@ func (c *Config) ResolveHost(alias string) (HostConfig, bool) {
 	}
 
 	if len(tagSet) > 0 {
-		h.Tags = h.Tags[:0]
+		h.Tags = make([]string, 0, len(tagSet))
 		for t := range tagSet {
 			h.Tags = append(h.Tags, t)
 		}

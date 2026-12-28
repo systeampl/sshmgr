@@ -95,7 +95,7 @@ have:
 
 ## Install
 
-After the first release tag is published, install the latest version directly:
+Install the latest release directly:
 
 ```bash
 go install github.com/systeampl/sshmgr@latest
@@ -114,7 +114,7 @@ For a versioned installation that preserves the active binary for rollback:
 
 ```bash
 go build -o sshmgr .
-sudo ./scripts/install-versioned.sh install ./sshmgr v0.1.0
+sudo ./scripts/install-versioned.sh install ./sshmgr v1.0.0
 sudo ./scripts/install-versioned.sh status
 sudo ./scripts/install-versioned.sh rollback
 ```

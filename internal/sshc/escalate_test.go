@@ -203,6 +203,8 @@ func TestRunEscalationTwoStepsInOrder(t *testing.T) {
 	}()
 	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "su - sbsadmin") })
 	insp.Write([]byte("Password: "))
+	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "p1\n") })
+	insp.Write([]byte("\r\nsbsadmin@host:~$ "))
 	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	insp.Write([]byte("[sudo] password for sbsadmin: "))
 
@@ -268,5 +270,113 @@ func TestRunEscalationDoesNotTreatQuietBannerAsSuccess(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "must-not-send") {
 		t.Fatalf("password leaked after ambiguous banner: %q", out.String())
+	}
+}
+
+// slowShell answers like a real host: su reads the password, spends a while
+// opening the new shell and throws away whatever was typed in the meantime.
+type slowShell struct {
+	syncBuffer
+	insp  *expectInspector
+	mu    sync.Mutex
+	ready bool
+	lost  []string
+}
+
+func (s *slowShell) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	ready, line := s.ready, string(p)
+	if !ready && strings.HasPrefix(line, "sudo") {
+		s.lost = append(s.lost, line)
+	}
+	s.mu.Unlock()
+	switch {
+	case strings.HasPrefix(line, "su -"):
+		go func() { _, _ = s.insp.Write([]byte("Password: ")) }()
+	case line == "p1\n":
+		go func() {
+			_, _ = s.insp.Write([]byte("\r\n"))
+			time.Sleep(300 * time.Millisecond)
+			s.mu.Lock()
+			s.ready = true
+			s.mu.Unlock()
+			_, _ = s.insp.Write([]byte("appadmin@web:~$ "))
+		}()
+	case strings.HasPrefix(line, "sudo") && ready:
+		go func() { _, _ = s.insp.Write([]byte("[sudo] password for appadmin: ")) }()
+	}
+	return s.syncBuffer.Write(p)
+}
+
+func TestRunEscalationWaitsForTheNewShell(t *testing.T) {
+	insp := newExpectInspector(io.Discard)
+	remote := &slowShell{insp: insp}
+	steps := []config.LoginStep{
+		{Command: "su - appadmin", Expect: "assword", Response: "p1", TimeoutMS: 1000},
+		{Command: "sudo su -", Expect: "assword", Response: "p2", TimeoutMS: 1000},
+	}
+	if err := runEscalation(steps, config.HostConfig{}, remote, insp, 100*time.Millisecond, nil); err != nil {
+		t.Fatalf("runEscalation: %v", err)
+	}
+	if len(remote.lost) > 0 {
+		t.Fatalf("sent before the shell was ready: %q", remote.lost)
+	}
+	if got := remote.String(); got != "su - appadmin\np1\nsudo su -\np2\n" {
+		t.Fatalf("wrong order: %q", got)
+	}
+}
+
+// Nothing may be sent while the host still asks something or shows no prompt.
+func TestRunEscalationStopsWithoutAPrompt(t *testing.T) {
+	for name, after := range map[string]string{
+		"silence":      "",
+		"new line":     "\r\n",
+		"banner":       "\r\nLast login: Mon Dec 28\r\n",
+		"mfa question": "\r\nPasscode or option (1-1): ",
+		"mfa push":     "\r\nPushed a login request to your device...",
+		"mfa arrow":    "\r\nEnter passcode > ",
+		"mfa word":     "\r\nMFA challenge > ",
+		"mfa for user": "\r\nMFA challenge for root@host > ",
+		"mfa path":     "\r\nApprove /dev/pts/1 > ",
+		"other lang":   "\r\nPodaj kod > ",
+		"choice":       "\r\nConfirm? [Y/n] ",
+		"brackets":     "\r\nWhich role [admin] ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			insp := newExpectInspector(io.Discard)
+			var out syncBuffer
+			steps := []config.LoginStep{
+				{Command: "su - appadmin", Expect: "assword", Response: "p1", TimeoutMS: 3500},
+				{Command: "sudo su -", Expect: "assword", Response: "p2", TimeoutMS: 1000},
+			}
+			done := make(chan error, 1)
+			go func() { done <- runEscalation(steps, config.HostConfig{}, &out, insp, 100*time.Millisecond, nil) }()
+			waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "su -") })
+			insp.Write([]byte("Password: "))
+			waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "p1\n") })
+			insp.Write([]byte(after))
+			if err := <-done; err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := out.String(); got != "su - appadmin\np1\n" {
+				t.Fatalf("sent more than the first step: %q", got)
+			}
+		})
+	}
+}
+
+func TestSettleAcceptsPrompts(t *testing.T) {
+	for _, prompt := range []string{
+		"appadmin@web:~$ ",
+		"\x1b]0;web\x07\x1b[01;32mroot@web\x1b[0m:~# \x1b[0m",
+		"~ \xe2\x9d\xaf ", "web% ", "appadmin@web ~> ", "/srv/app > ", "(venv) [root@web ~]> ", "root@web /srv >",
+	} {
+		insp := newExpectInspector(io.Discard)
+		insp.watch()
+		insp.Write([]byte("\r\n" + prompt))
+		if err := insp.settle(time.Second, 200*time.Millisecond); err != nil {
+			t.Errorf("%q: %v", prompt, err)
+		}
 	}
 }

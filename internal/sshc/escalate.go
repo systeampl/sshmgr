@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"regexp"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/systeampl/sshmgr/internal/config"
 	"github.com/systeampl/sshmgr/internal/secret"
@@ -69,6 +71,7 @@ type expectInspector struct {
 
 	mu           sync.Mutex
 	armed        bool
+	watching     bool // collect tail without a pattern, see watch
 	pattern      []byte
 	acc          []byte
 	tail         []byte
@@ -84,14 +87,16 @@ func newExpectInspector(out io.Writer) *expectInspector {
 func (e *expectInspector) Write(p []byte) (int, error) {
 	n, err := e.out.Write(p)
 	e.mu.Lock()
-	if e.armed && n > 0 {
+	if (e.armed || e.watching) && n > 0 {
 		e.sawOutput = true
 		e.lastActivity = time.Now()
-		e.acc = append(e.acc, p[:n]...)
 		e.tail = append(e.tail, p[:n]...)
 		if len(e.tail) > 4096 {
 			e.tail = append(e.tail[:0], e.tail[len(e.tail)-4096:]...)
 		}
+	}
+	if e.armed && n > 0 {
+		e.acc = append(e.acc, p[:n]...)
 		if bytes.Contains(e.acc, e.pattern) {
 			e.armed = false
 			close(e.found)
@@ -174,6 +179,83 @@ func (e *expectInspector) wait(timeout, idle time.Duration) (bool, error) {
 	}
 }
 
+// watch starts collecting output without looking for a pattern. Call it before
+// writing a password, then settle to wait for the shell that password opens.
+func (e *expectInspector) watch() {
+	e.mu.Lock()
+	e.armed = false
+	e.watching = true
+	e.tail = e.tail[:0]
+	e.lastActivity = time.Now()
+	e.mu.Unlock()
+}
+
+// settle blocks until the output shows that the new shell is ready. su and sudo
+// discard input typed before that, and a command sent too early could also land
+// in an MFA question. A conventional prompt is enough after a short silence; any
+// other last line has to look like a custom prompt and stay quiet for custom.
+// Returns an error when neither happens within timeout: the caller must not send
+// the next command then.
+func (e *expectInspector) settle(timeout, custom time.Duration) error {
+	const quiet = 100 * time.Millisecond
+	defer func() {
+		e.mu.Lock()
+		e.watching = false
+		e.mu.Unlock()
+	}()
+	deadline := time.Now().Add(timeout)
+	for {
+		e.mu.Lock()
+		silence := time.Since(e.lastActivity)
+		tail := ansiSequence.ReplaceAll(e.tail, nil)
+		e.mu.Unlock()
+		if silence >= quiet && looksLikeShellPrompt(tail) {
+			return nil
+		}
+		if silence >= custom && mayBeCustomPrompt(tail) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("no shell prompt recognised after the password within %s, run the remaining steps by hand", timeout)
+		}
+		time.Sleep(quiet / 5)
+	}
+}
+
+// ansiSequence matches colour and mode codes (CSI) and window titles (OSC).
+var ansiSequence = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)")
+
+// asksSomething matches words of password, MFA and confirmation prompts.
+var asksSomething = regexp.MustCompile(`(?i)pass|code|\bpin\b|token|otp|duo|verif|confirm|continue|enter|option|select|choose|press|log ?in|user ?name|y(es)?/n`)
+
+// shellShaped matches a line that starts with user@host or a path, after an
+// optional "(venv)" and "[", and the zsh default "host%".
+var shellShaped = regexp.MustCompile(`^(\([\w.-]+\) ?)?(\[?([\w.-]+@[\w.-]+|~|/)|[\w.-]+%$)`)
+
+// mayBeCustomPrompt accepts a last line only when it is shaped like a prompt
+// (see shellShaped) or has no letters at all (an arrow).
+// Everything else may be an MFA or password question in any language, so it is
+// refused and the chain stops.
+func mayBeCustomPrompt(tail []byte) bool {
+	line := tail
+	if i := bytes.LastIndexAny(line, "\r\n"); i >= 0 {
+		line = line[i+1:]
+	}
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 || asksSomething.Match(line) {
+		return false
+	}
+	last := line[len(line)-1]
+	if bytes.ContainsRune([]byte(".,:;?!)]"), rune(last)) || isASCIIWord(last) {
+		return false
+	}
+	return shellShaped.Match(line) || !bytes.ContainsFunc(line, unicode.IsLetter)
+}
+
+func isASCIIWord(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
 // looksLikeShellPrompt is deliberately conservative. Silence after arbitrary
 // banner text is not proof that sudo succeeded; only a final conventional
 // shell prompt lets the optional-prompt path continue. Custom prompts simply
@@ -197,6 +279,10 @@ func looksLikeShellPrompt(tail []byte) bool {
 // for a password (e.g. sudo with cached credentials). Generous enough that a
 // real, fast su/sudo prompt always wins the race first.
 const escalationIdle = 2 * time.Second
+
+// escalationSettle is how long a prompt that does not end in $ or # has to stay
+// quiet before it counts as the new shell.
+const escalationSettle = 3 * time.Second
 
 // escalateStdinPump copies src (the local terminal) to dst (the remote stdin),
 // intercepting the `<escape>r` hotkey at line start. On trigger it runs the
@@ -283,8 +369,16 @@ func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, i
 			}
 			continue
 		}
+		if i < len(steps)-1 {
+			insp.watch()
+		}
 		if _, err := fmt.Fprintf(w, "%s\n", password); err != nil {
 			return fmt.Errorf("step %d (%q): write password: %w", i+1, step.Command, err)
+		}
+		if i < len(steps)-1 {
+			if err := insp.settle(timeout, escalationSettle); err != nil {
+				return fmt.Errorf("step %d (%q): %w", i+1, step.Command, err)
+			}
 		}
 	}
 	return nil
