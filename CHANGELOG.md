@@ -14,6 +14,9 @@ All notable changes to sshmgr are documented here. The project follows
   input that arrives too early, so on a slow host the second step was lost.
   When no shell prompt appears (an MFA question, for example) the chain stops
   instead of typing into it. The same applies to `login_steps` at connect.
+- Host keys: ask a server for the key type stored in `known_hosts`, as OpenSSH
+  does. A host known by its Ed25519 key that also has an ECDSA key was reported
+  as a possible man-in-the-middle attack.
 - `sshmgr kvm`: support NanoKVM firmware 2.5.x, which returns the login token
   only as a `nano-kvm-token` cookie and lists addresses under `ips`. Older
   firmware (2.1.x, token in `data.token`) keeps working. Login errors now name

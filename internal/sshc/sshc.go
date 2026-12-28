@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -230,7 +233,9 @@ func clientConfigFor(h config.HostConfig) (*ssh.ClientConfig, func(), error) {
 		User:            h.User,
 		Auth:            auths,
 		HostKeyCallback: hk,
-		Timeout:         timeout,
+		// Ask for the key type we already trust, as OpenSSH does.
+		HostKeyAlgorithms: knownHostKeyAlgorithms(net.JoinHostPort(h.Host, fmt.Sprintf("%d", h.Port))),
+		Timeout:           timeout,
 	}, cleanupAuth, nil
 }
 
@@ -558,6 +563,48 @@ func hostKeyCallback(autoAccept, batchMode bool) (ssh.HostKeyCallback, error) {
 		}
 		return err
 	}, nil
+}
+
+// knownHostKeyAlgorithms puts the key types stored for addr first. Without it a
+// server that also has, say, an ECDSA key answers with that one, and a host
+// known by its Ed25519 key looks like a man-in-the-middle attack. The other
+// types stay on the list, so a really changed key still reaches the callback.
+// Returns nil (the library default) for a host that is not known yet.
+func knownHostKeyAlgorithms(addr string) []string {
+	path, err := knownHostsPath()
+	if err != nil {
+		return nil
+	}
+	check, err := knownhosts.New(path)
+	if err != nil {
+		return nil
+	}
+	// No host has this key, so the answer lists the keys that are stored.
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil
+	}
+	probe, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		return nil
+	}
+	var keyErr *knownhosts.KeyError
+	if !errors.As(check(addr, &net.TCPAddr{IP: net.IPv4zero}, probe), &keyErr) || len(keyErr.Want) == 0 {
+		return nil
+	}
+	var known, rest []string
+	for _, algo := range ssh.SupportedAlgorithms().HostKeys {
+		stored := slices.ContainsFunc(keyErr.Want, func(k knownhosts.KnownKey) bool {
+			t := k.Key.Type()
+			return algo == t || t == ssh.KeyAlgoRSA && (algo == ssh.KeyAlgoRSASHA256 || algo == ssh.KeyAlgoRSASHA512)
+		})
+		if stored {
+			known = append(known, algo)
+		} else {
+			rest = append(rest, algo)
+		}
+	}
+	return append(known, rest...)
 }
 
 func knownHostsPath() (string, error) {
