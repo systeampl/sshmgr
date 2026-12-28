@@ -69,6 +69,7 @@ type expectInspector struct {
 
 	mu           sync.Mutex
 	armed        bool
+	watching     bool // collect tail without a pattern, see watch
 	pattern      []byte
 	acc          []byte
 	tail         []byte
@@ -84,14 +85,16 @@ func newExpectInspector(out io.Writer) *expectInspector {
 func (e *expectInspector) Write(p []byte) (int, error) {
 	n, err := e.out.Write(p)
 	e.mu.Lock()
-	if e.armed && n > 0 {
+	if (e.armed || e.watching) && n > 0 {
 		e.sawOutput = true
 		e.lastActivity = time.Now()
-		e.acc = append(e.acc, p[:n]...)
 		e.tail = append(e.tail, p[:n]...)
 		if len(e.tail) > 4096 {
 			e.tail = append(e.tail[:0], e.tail[len(e.tail)-4096:]...)
 		}
+	}
+	if e.armed && n > 0 {
+		e.acc = append(e.acc, p[:n]...)
 		if bytes.Contains(e.acc, e.pattern) {
 			e.armed = false
 			close(e.found)
@@ -174,6 +177,38 @@ func (e *expectInspector) wait(timeout, idle time.Duration) (bool, error) {
 	}
 }
 
+// watch starts collecting output without looking for a pattern. Call it before
+// writing a password, then settle to wait for the shell that password opens.
+func (e *expectInspector) watch() {
+	e.mu.Lock()
+	e.armed = false
+	e.watching = true
+	e.tail = e.tail[:0]
+	e.lastActivity = time.Now()
+	e.mu.Unlock()
+}
+
+// settle blocks until the output ends in a shell prompt and stays quiet for a
+// moment, or limit elapses. su and sudo discard input typed before their shell
+// is ready, so the next command must not be sent earlier. A prompt we do not
+// recognise only costs the limit; the chain then goes on as it always did.
+func (e *expectInspector) settle(limit time.Duration) {
+	const quiet = 100 * time.Millisecond
+	deadline := time.Now().Add(limit)
+	for time.Now().Before(deadline) {
+		e.mu.Lock()
+		ready := time.Since(e.lastActivity) >= quiet && looksLikeShellPrompt(e.tail)
+		e.mu.Unlock()
+		if ready {
+			break
+		}
+		time.Sleep(quiet / 5)
+	}
+	e.mu.Lock()
+	e.watching = false
+	e.mu.Unlock()
+}
+
 // looksLikeShellPrompt is deliberately conservative. Silence after arbitrary
 // banner text is not proof that sudo succeeded; only a final conventional
 // shell prompt lets the optional-prompt path continue. Custom prompts simply
@@ -197,6 +232,9 @@ func looksLikeShellPrompt(tail []byte) bool {
 // for a password (e.g. sudo with cached credentials). Generous enough that a
 // real, fast su/sudo prompt always wins the race first.
 const escalationIdle = 2 * time.Second
+
+// escalationSettle bounds the wait for a new shell between two steps.
+const escalationSettle = 3 * time.Second
 
 // escalateStdinPump copies src (the local terminal) to dst (the remote stdin),
 // intercepting the `<escape>r` hotkey at line start. On trigger it runs the
@@ -283,8 +321,14 @@ func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, i
 			}
 			continue
 		}
+		if i < len(steps)-1 {
+			insp.watch()
+		}
 		if _, err := fmt.Fprintf(w, "%s\n", password); err != nil {
 			return fmt.Errorf("step %d (%q): write password: %w", i+1, step.Command, err)
+		}
+		if i < len(steps)-1 {
+			insp.settle(escalationSettle)
 		}
 	}
 	return nil

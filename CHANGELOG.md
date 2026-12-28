@@ -7,6 +7,11 @@ All notable changes to sshmgr are documented here. The project follows
 
 ### Fixes
 
+- Tags: resolving a host no longer writes into the loaded config. With tags on
+  both a host and its group, the host's own tags could disappear from the TUI
+  and be lost on the next save.
+- `~r`: wait for the new shell before sending the next login step. `su` drops
+  input that arrives too early, so on a slow host the second step was lost.
 - `sshmgr kvm`: support NanoKVM firmware 2.5.x, which returns the login token
   only as a `nano-kvm-token` cookie and lists addresses under `ips`. Older
   firmware (2.1.x, token in `data.token`) keeps working. Login errors now name

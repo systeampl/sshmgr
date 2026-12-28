@@ -203,7 +203,7 @@ func TestRunEscalationTwoStepsInOrder(t *testing.T) {
 	}()
 	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "su - sbsadmin") })
 	insp.Write([]byte("Password: "))
-	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
+	waitUntil(t, escalationSettle+time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	insp.Write([]byte("[sudo] password for sbsadmin: "))
 
 	select {
@@ -233,7 +233,7 @@ func TestRunEscalationSkipsPasswordWhenPromptNeverComes(t *testing.T) {
 	go func() {
 		done <- runEscalation(steps, config.HostConfig{}, &out, insp, 150*time.Millisecond, func(string) {})
 	}()
-	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
+	waitUntil(t, escalationSettle+time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	// sudo with cached creds drops straight to root — a prompt that is NOT the
 	// password prompt — then the stream goes quiet.
 	insp.Write([]byte("root@host:~# "))
@@ -261,12 +261,65 @@ func TestRunEscalationDoesNotTreatQuietBannerAsSuccess(t *testing.T) {
 	go func() {
 		done <- runEscalation(steps, config.HostConfig{}, &out, insp, 20*time.Millisecond, func(string) {})
 	}()
-	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
+	waitUntil(t, escalationSettle+time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	insp.Write([]byte("maintenance banner without a shell prompt"))
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "timeout") {
 		t.Fatalf("quiet banner must hard-timeout, got %v", err)
 	}
 	if strings.Contains(out.String(), "must-not-send") {
 		t.Fatalf("password leaked after ambiguous banner: %q", out.String())
+	}
+}
+
+// slowShell answers like a real host: su reads the password, spends a while
+// opening the new shell and throws away whatever was typed in the meantime.
+type slowShell struct {
+	syncBuffer
+	insp  *expectInspector
+	mu    sync.Mutex
+	ready bool
+	lost  []string
+}
+
+func (s *slowShell) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	ready, line := s.ready, string(p)
+	if !ready && strings.HasPrefix(line, "sudo") {
+		s.lost = append(s.lost, line)
+	}
+	s.mu.Unlock()
+	switch {
+	case strings.HasPrefix(line, "su -"):
+		go func() { _, _ = s.insp.Write([]byte("Password: ")) }()
+	case line == "p1\n":
+		go func() {
+			_, _ = s.insp.Write([]byte("\r\n"))
+			time.Sleep(300 * time.Millisecond)
+			s.mu.Lock()
+			s.ready = true
+			s.mu.Unlock()
+			_, _ = s.insp.Write([]byte("appadmin@web:~$ "))
+		}()
+	case strings.HasPrefix(line, "sudo") && ready:
+		go func() { _, _ = s.insp.Write([]byte("[sudo] password for appadmin: ")) }()
+	}
+	return s.syncBuffer.Write(p)
+}
+
+func TestRunEscalationWaitsForTheNewShell(t *testing.T) {
+	insp := newExpectInspector(io.Discard)
+	remote := &slowShell{insp: insp}
+	steps := []config.LoginStep{
+		{Command: "su - appadmin", Expect: "assword", Response: "p1", TimeoutMS: 1000},
+		{Command: "sudo su -", Expect: "assword", Response: "p2", TimeoutMS: 1000},
+	}
+	if err := runEscalation(steps, config.HostConfig{}, remote, insp, 100*time.Millisecond, nil); err != nil {
+		t.Fatalf("runEscalation: %v", err)
+	}
+	if len(remote.lost) > 0 {
+		t.Fatalf("sent before the shell was ready: %q", remote.lost)
+	}
+	if got := remote.String(); got != "su - appadmin\np1\nsudo su -\np2\n" {
+		t.Fatalf("wrong order: %q", got)
 	}
 }
