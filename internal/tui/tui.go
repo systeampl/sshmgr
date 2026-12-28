@@ -780,7 +780,10 @@ func applyTheme(cfg *config.Config) {
 	if name == "" && cfg != nil {
 		name = cfg.Theme
 	}
-	theme.Set(name)
+	// The viewers pass no config: main has already set the palette, keep it.
+	if name != "" || cfg != nil {
+		theme.Set(name)
+	}
 	p := theme.Current
 
 	tview.Styles = tview.Theme{

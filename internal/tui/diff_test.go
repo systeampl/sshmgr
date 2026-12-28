@@ -155,10 +155,10 @@ func TestDriftRowLineMarkers(t *testing.T) {
 		baseline int
 		want     string
 	}{
-		{"baseline ok", exec.OutputGroup{}, 0, 0, "[baseline] g"},
+		{"baseline ok", exec.OutputGroup{}, 0, 0, "[baseline[] g"},
 		{"non-baseline ok", exec.OutputGroup{}, 1, 0, "g  ⚠ drift"},
 		{"non-baseline failed", exec.OutputGroup{Failed: true}, 2, 0, "g  ⚠ failed"},
-		{"baseline failed", exec.OutputGroup{Failed: true}, 0, 0, "[baseline] g  ⚠ failed"},
+		{"baseline failed", exec.OutputGroup{Failed: true}, 0, 0, "[baseline[] g  ⚠ failed"},
 	}
 	for _, c := range cases {
 		if got := driftRowLine(c.g, c.i, c.baseline, label); got != c.want {
