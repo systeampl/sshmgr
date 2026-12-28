@@ -12,6 +12,8 @@ All notable changes to sshmgr are documented here. The project follows
   and be lost on the next save.
 - `~r`: wait for the new shell before sending the next login step. `su` drops
   input that arrives too early, so on a slow host the second step was lost.
+  When no shell prompt appears (an MFA question, for example) the chain stops
+  instead of typing into it. The same applies to `login_steps` at connect.
 - `sshmgr kvm`: support NanoKVM firmware 2.5.x, which returns the login token
   only as a `nano-kvm-token` cookie and lists addresses under `ips`. Older
   firmware (2.1.x, token in `data.token`) keeps working. Login errors now name

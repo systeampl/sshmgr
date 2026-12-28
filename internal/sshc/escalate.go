@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"regexp"
 	"sync"
 	"time"
 
@@ -188,25 +189,56 @@ func (e *expectInspector) watch() {
 	e.mu.Unlock()
 }
 
-// settle blocks until the output ends in a shell prompt and stays quiet for a
-// moment, or limit elapses. su and sudo discard input typed before their shell
-// is ready, so the next command must not be sent earlier. A prompt we do not
-// recognise only costs the limit; the chain then goes on as it always did.
-func (e *expectInspector) settle(limit time.Duration) {
+// settle blocks until the output shows that the new shell is ready. su and sudo
+// discard input typed before that, and a command sent too early could also land
+// in an MFA question. A conventional prompt is enough after a short silence; any
+// other last line has to look like a custom prompt and stay quiet for custom.
+// Returns an error when neither happens within timeout: the caller must not send
+// the next command then.
+func (e *expectInspector) settle(timeout, custom time.Duration) error {
 	const quiet = 100 * time.Millisecond
-	deadline := time.Now().Add(limit)
-	for time.Now().Before(deadline) {
+	defer func() {
 		e.mu.Lock()
-		ready := time.Since(e.lastActivity) >= quiet && looksLikeShellPrompt(e.tail)
+		e.watching = false
 		e.mu.Unlock()
-		if ready {
-			break
+	}()
+	deadline := time.Now().Add(timeout)
+	for {
+		e.mu.Lock()
+		silence := time.Since(e.lastActivity)
+		tail := ansiSequence.ReplaceAll(e.tail, nil)
+		e.mu.Unlock()
+		if silence >= quiet && looksLikeShellPrompt(tail) {
+			return nil
+		}
+		if silence >= custom && mayBeCustomPrompt(tail) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("no shell prompt after the password within %s", timeout)
 		}
 		time.Sleep(quiet / 5)
 	}
-	e.mu.Lock()
-	e.watching = false
-	e.mu.Unlock()
+}
+
+// ansiSequence matches colour and mode codes (CSI) and window titles (OSC).
+var ansiSequence = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)")
+
+// mayBeCustomPrompt accepts last lines such as "~ >" or a line ending in an
+// arrow. It refuses an empty line, questions and plain text: those are banners,
+// password or MFA prompts.
+func mayBeCustomPrompt(tail []byte) bool {
+	line := tail
+	if i := bytes.LastIndexAny(line, "\r\n"); i >= 0 {
+		line = line[i+1:]
+	}
+	line = bytes.TrimRight(line, " \t")
+	if len(line) == 0 {
+		return false
+	}
+	last := line[len(line)-1]
+	isText := last >= '0' && last <= '9' || last >= 'a' && last <= 'z' || last >= 'A' && last <= 'Z'
+	return !isText && !bytes.ContainsRune([]byte(".,:;?!"), rune(last))
 }
 
 // looksLikeShellPrompt is deliberately conservative. Silence after arbitrary
@@ -233,7 +265,8 @@ func looksLikeShellPrompt(tail []byte) bool {
 // real, fast su/sudo prompt always wins the race first.
 const escalationIdle = 2 * time.Second
 
-// escalationSettle bounds the wait for a new shell between two steps.
+// escalationSettle is how long a prompt that does not end in $ or # has to stay
+// quiet before it counts as the new shell.
 const escalationSettle = 3 * time.Second
 
 // escalateStdinPump copies src (the local terminal) to dst (the remote stdin),
@@ -328,7 +361,9 @@ func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, i
 			return fmt.Errorf("step %d (%q): write password: %w", i+1, step.Command, err)
 		}
 		if i < len(steps)-1 {
-			insp.settle(escalationSettle)
+			if err := insp.settle(timeout, escalationSettle); err != nil {
+				return fmt.Errorf("step %d (%q): %w", i+1, step.Command, err)
+			}
 		}
 	}
 	return nil

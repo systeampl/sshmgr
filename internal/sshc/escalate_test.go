@@ -203,7 +203,9 @@ func TestRunEscalationTwoStepsInOrder(t *testing.T) {
 	}()
 	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "su - sbsadmin") })
 	insp.Write([]byte("Password: "))
-	waitUntil(t, escalationSettle+time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
+	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "p1\n") })
+	insp.Write([]byte("\r\nsbsadmin@host:~$ "))
+	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	insp.Write([]byte("[sudo] password for sbsadmin: "))
 
 	select {
@@ -233,7 +235,7 @@ func TestRunEscalationSkipsPasswordWhenPromptNeverComes(t *testing.T) {
 	go func() {
 		done <- runEscalation(steps, config.HostConfig{}, &out, insp, 150*time.Millisecond, func(string) {})
 	}()
-	waitUntil(t, escalationSettle+time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
+	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	// sudo with cached creds drops straight to root — a prompt that is NOT the
 	// password prompt — then the stream goes quiet.
 	insp.Write([]byte("root@host:~# "))
@@ -261,7 +263,7 @@ func TestRunEscalationDoesNotTreatQuietBannerAsSuccess(t *testing.T) {
 	go func() {
 		done <- runEscalation(steps, config.HostConfig{}, &out, insp, 20*time.Millisecond, func(string) {})
 	}()
-	waitUntil(t, escalationSettle+time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
+	waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "sudo su -") })
 	insp.Write([]byte("maintenance banner without a shell prompt"))
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "timeout") {
 		t.Fatalf("quiet banner must hard-timeout, got %v", err)
@@ -321,5 +323,53 @@ func TestRunEscalationWaitsForTheNewShell(t *testing.T) {
 	}
 	if got := remote.String(); got != "su - appadmin\np1\nsudo su -\np2\n" {
 		t.Fatalf("wrong order: %q", got)
+	}
+}
+
+// Nothing may be sent while the host still asks something or shows no prompt.
+func TestRunEscalationStopsWithoutAPrompt(t *testing.T) {
+	for name, after := range map[string]string{
+		"silence":      "",
+		"new line":     "\r\n",
+		"banner":       "\r\nLast login: Mon Dec 28\r\n",
+		"mfa question": "\r\nPasscode or option (1-1): ",
+		"mfa push":     "\r\nPushed a login request to your device...",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			insp := newExpectInspector(io.Discard)
+			var out syncBuffer
+			steps := []config.LoginStep{
+				{Command: "su - appadmin", Expect: "assword", Response: "p1", TimeoutMS: 3500},
+				{Command: "sudo su -", Expect: "assword", Response: "p2", TimeoutMS: 1000},
+			}
+			done := make(chan error, 1)
+			go func() { done <- runEscalation(steps, config.HostConfig{}, &out, insp, 100*time.Millisecond, nil) }()
+			waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "su -") })
+			insp.Write([]byte("Password: "))
+			waitUntil(t, time.Second, func() bool { return strings.Contains(out.String(), "p1\n") })
+			insp.Write([]byte(after))
+			if err := <-done; err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := out.String(); got != "su - appadmin\np1\n" {
+				t.Fatalf("sent more than the first step: %q", got)
+			}
+		})
+	}
+}
+
+func TestSettleAcceptsPrompts(t *testing.T) {
+	for _, prompt := range []string{
+		"appadmin@web:~$ ",
+		"\x1b]0;web\x07\x1b[01;32mroot@web\x1b[0m:~# \x1b[0m",
+		"~ \xe2\x9d\xaf ", "web% ", "[web] > ",
+	} {
+		insp := newExpectInspector(io.Discard)
+		insp.watch()
+		insp.Write([]byte("\r\n" + prompt))
+		if err := insp.settle(time.Second, 200*time.Millisecond); err != nil {
+			t.Errorf("%q: %v", prompt, err)
+		}
 	}
 }
