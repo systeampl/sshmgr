@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,6 +66,37 @@ func TestBracketedLabelsAreEscaped(t *testing.T) {
 		}
 		for i, line := range strings.Split(string(data), "\n") {
 			if label.MatchString(line) && !strings.Contains(line, "tview.Escape(") {
+				t.Errorf("%s:%d: %s", f, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
+// A command such as `ls [abc]` or an error must reach the screen unchanged.
+func TestViewerTextKeepsBrackets(t *testing.T) {
+	plain := func(s string) string {
+		return tview.NewTextView().SetDynamicColors(true).SetText(s).GetText(true)
+	}
+	if got := plain(driftOverviewFooter("ls [abc]", 2)); !strings.Contains(got, "cmd: ls [abc]") {
+		t.Errorf("footer: %q", got)
+	}
+	body, _, _ := formatResults([]exec.Result{{Alias: "web[a]", ExitCode: 1, Err: errors.New("bad [red] value"), Output: "[blue]x"}}, filterAll)
+	for _, want := range []string{"web[a]", "error: bad [red] value", "[blue]x"} {
+		if got := plain(body); !strings.Contains(got, want) {
+			t.Errorf("%q is missing in %q", want, got)
+		}
+	}
+}
+
+// Titles and list rows of the viewers take host names, commands and paths.
+func TestViewerTitlesAreEscaped(t *testing.T) {
+	for _, f := range []string{"drift_viewer.go", "exec_viewer.go", "tui_forwards.go"} {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, "SetTitle(") && !strings.Contains(line, "SetTitle(tview.Escape(") {
 				t.Errorf("%s:%d: %s", f, i+1, strings.TrimSpace(line))
 			}
 		}

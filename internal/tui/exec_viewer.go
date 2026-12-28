@@ -54,7 +54,7 @@ func ShowHostResults(title string, results []exec.Result) ExecChoice {
 		SetWrap(false).
 		SetScrollable(true)
 	tv.SetBorder(true).
-		SetTitle(" "+title+" ").
+		SetTitle(tview.Escape(" "+title+" ")).
 		SetTitleAlign(tview.AlignLeft).
 		SetBorderColor(theme.Current.Primary).
 		SetTitleColor(theme.Current.Primary).
@@ -93,9 +93,9 @@ func ShowHostResults(title string, results []exec.Result) ExecChoice {
 			return nil
 		case 'w':
 			if path, err := saveExecOutput(results); err != nil {
-				footer.SetText(theme.Current.ErrorTag() + "save failed: " + err.Error() + "[-]")
+				footer.SetText(theme.Current.ErrorTag() + "save failed: " + tview.Escape(err.Error()) + "[-]")
 			} else {
-				footer.SetText(theme.Current.AccentBTag() + "saved -> " + path + "[-]")
+				footer.SetText(theme.Current.AccentBTag() + "saved -> " + tview.Escape(path) + "[-]")
 			}
 			return nil
 		case 'n':
@@ -174,7 +174,7 @@ func formatResults(results []exec.Result, f resultFilter) (body, summary string,
 			dim, r.Duration.Round(time.Millisecond))
 		line++
 		if r.Err != nil {
-			fmt.Fprintf(&b, "  %serror: %v[-]\n", errc, r.Err)
+			fmt.Fprintf(&b, "  %serror: %s[-]\n", errc, tview.Escape(r.Err.Error()))
 			line++
 		}
 		out := strings.TrimRight(r.Output, "\n")

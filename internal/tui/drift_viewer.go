@@ -44,7 +44,7 @@ func ShowDriftReport(title, cmd string, groups []exec.OutputGroup) ExecChoice {
 		SetSelectedTextColor(theme.Current.SelText).
 		SetSelectedBackgroundColor(theme.Current.Selection)
 	list.SetBorder(true).
-		SetTitle(" "+title+" ").
+		SetTitle(tview.Escape(" "+title+" ")).
 		SetTitleAlign(tview.AlignLeft).
 		SetBorderColor(theme.Current.Primary).
 		SetTitleColor(theme.Current.Primary).
@@ -98,7 +98,7 @@ func ShowDriftReport(title, cmd string, groups []exec.OutputGroup) ExecChoice {
 				sec = sec[:77] + "..."
 			}
 			i := i
-			list.AddItem(main, sec, 0, func() {
+			list.AddItem(main, tview.Escape(sec), 0, func() {
 				cursor = i
 				renderDetail()
 				pages.SwitchToPage("detail")
@@ -178,9 +178,9 @@ func ShowDriftReport(title, cmd string, groups []exec.OutputGroup) ExecChoice {
 				)
 			}
 			if path, err := saveDiffOutput(plain); err != nil {
-				detailFooter.SetText(theme.Current.ErrorTag() + "save failed: " + err.Error() + "[-]")
+				detailFooter.SetText(theme.Current.ErrorTag() + "save failed: " + tview.Escape(err.Error()) + "[-]")
 			} else {
-				detailFooter.SetText(theme.Current.AccentBTag() + "saved -> " + path + "[-]")
+				detailFooter.SetText(theme.Current.AccentBTag() + "saved -> " + tview.Escape(path) + "[-]")
 			}
 			return nil
 		case 'j':
@@ -238,7 +238,7 @@ func driftRowLine(g exec.OutputGroup, i, baseline int, label func(exec.OutputGro
 }
 
 func driftOverviewFooter(cmd string, n int) string {
-	summary := fmt.Sprintf("%d distinct group(s)  ·  cmd: %s", n, cmd)
+	summary := fmt.Sprintf("%d distinct group(s)  ·  cmd: %s", n, tview.Escape(cmd))
 	return summary + "    " +
 		pill("Enter", "open") + " " + pill("b", "baseline") + " " +
 		pill("j/k", "move") + " " + pill("q", "back") + " " + pill("x", "shell")
