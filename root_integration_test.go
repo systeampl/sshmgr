@@ -211,3 +211,47 @@ func TestIntegrationRootHotkey(t *testing.T) {
 		})
 	}
 }
+
+// proxy_reuse: the second connect logs in on the jump host no more.
+func TestIntegrationRootProxyReuse(t *testing.T) {
+	for _, tc := range []struct {
+		reuse  string
+		logins int
+	}{{"", 2}, {"proxy_reuse: 20s, ", 1}} {
+		env, dir := itConfig(t)
+		run, err := os.MkdirTemp("/tmp", "sm") // t.TempDir is too long for a socket
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(run) })
+		port, key, container := os.Getenv("SSHMGR_IT_PORT"), os.Getenv("SSHMGR_IT_KEY"), os.Getenv("SSHMGR_IT_CONTAINER")
+		proxy := fmt.Sprintf("ssh -F /dev/null -i %s -p %s -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -W %%h:%%p pawel@127.0.0.1", key, port)
+		f, err := os.OpenFile(dir+"/config.yaml", os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(f, "  far: {host: localhost, port: 22, user: sbsadmin, groups: [sbs], %sproxy_command: %q}\n", tc.reuse, proxy)
+		_ = f.Close()
+		logins := func() int {
+			out, _ := exec.Command("docker", "logs", container).CombinedOutput()
+			return strings.Count(string(out), "Accepted publickey for pawel")
+		}
+		before := logins()
+		for range 2 {
+			cmd := exec.Command(os.Args[0], "connect", "far", "--root", "id -u")
+			cmd.Env = append(env, "XDG_RUNTIME_DIR="+run)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			if out, err := cmd.Output(); err != nil || string(out) != "0\n" {
+				t.Fatalf("reuse %q: %q %v %s", tc.reuse, out, err, stderr.String())
+			}
+		}
+		if got := logins() - before; got != tc.logins {
+			t.Errorf("reuse %q: %d logins on the jump host, want %d", tc.reuse, got, tc.logins)
+		}
+		sockets, _ := filepath.Glob(run + "/sshmgr/cm-*")
+		for _, s := range sockets {
+			_ = exec.Command("ssh", "-F", "/dev/null", "-O", "exit", "-o", "ControlPath="+s, "x").Run()
+		}
+	}
+}

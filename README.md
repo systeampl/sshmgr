@@ -593,6 +593,7 @@ hosts:
 | `become` | map | `{method: sudo\|su, user: name}` — runs commands wrapped in sudo/su |
 | `login_steps` | list | post-login chain (see below); inheritable from a group |
 | `login_steps_none` | bool | opt this host out of a group-inherited `login_steps` chain |
+| `proxy_reuse` | duration | keep the `ssh` of `proxy_command` logged in this long after its last use, e.g. `10m` (default off) |
 | `root_exec` | bool | allow `connect --root` and `exec --root` (default false), see below |
 | `login_steps_auto` | bool | run `login_steps` at connect (default true); set false to use the `~r` hotkey instead |
 | `escalate_key` | string | escape character for the in-session escalation hotkey (default `~`) |
@@ -812,6 +813,14 @@ host can opt out of its group with `root_exec: false`. sshmgr versions without
   for more than 5 hosts, and starts nowhere if one of the hosts would refuse.
 - `sshmgr history logins` shows the time, the alias, `root=true` and the SHA-256
   of the command, not its text.
+
+**Fewer MFA pushes on the jump host.** With `proxy_reuse: 10m` on a group or a
+host, sshmgr asks the `ssh` in `proxy_command` to keep its connection open for 10
+minutes after the last use (OpenSSH `ControlMaster`). The next `connect`, `exec`
+or `--root` goes through it without a new login or push on the jump host. The
+target host still asks for its own login. While the connection is open, every
+process of your local user can use it, so keep the time short. It works when
+`proxy_command` calls `ssh`, not with `proxy_jump`.
 
 ### KVM — out-of-band power
 

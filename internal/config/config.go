@@ -103,19 +103,23 @@ type LoginEntry struct {
 // GroupDefaults are inherited by hosts that list the group in their `groups:` field.
 // Host-level fields override group fields. Tags are merged (union, deduplicated).
 type GroupDefaults struct {
-	User              string       `yaml:"user,omitempty"`
-	Port              int          `yaml:"port,omitempty"`
-	Key               string       `yaml:"key,omitempty"`
-	Password          string       `yaml:"password,omitempty"`
-	PasswordEnv       string       `yaml:"password_env,omitempty"`
-	PasswordKeyring   string       `yaml:"password_keyring,omitempty"`
-	PasswordCmd       string       `yaml:"password_cmd,omitempty"`
-	PasswordPrompt    *bool        `yaml:"password_prompt,omitempty"`
-	AutoDuoPush       *bool        `yaml:"auto_duo_push,omitempty"`
-	AutoAcceptHostKey *bool        `yaml:"auto_accept_host_key,omitempty"`
-	ProxyJump         string       `yaml:"proxy_jump,omitempty"`
-	ProxyCommand      string       `yaml:"proxy_command,omitempty"`
-	Become            BecomeConfig `yaml:"become,omitempty"`
+	User              string `yaml:"user,omitempty"`
+	Port              int    `yaml:"port,omitempty"`
+	Key               string `yaml:"key,omitempty"`
+	Password          string `yaml:"password,omitempty"`
+	PasswordEnv       string `yaml:"password_env,omitempty"`
+	PasswordKeyring   string `yaml:"password_keyring,omitempty"`
+	PasswordCmd       string `yaml:"password_cmd,omitempty"`
+	PasswordPrompt    *bool  `yaml:"password_prompt,omitempty"`
+	AutoDuoPush       *bool  `yaml:"auto_duo_push,omitempty"`
+	AutoAcceptHostKey *bool  `yaml:"auto_accept_host_key,omitempty"`
+	ProxyJump         string `yaml:"proxy_jump,omitempty"`
+	ProxyCommand      string `yaml:"proxy_command,omitempty"`
+	// ProxyReuse keeps the ssh connection of proxy_command open for this long
+	// after its last use ("10m"), so the next connect needs no new login or MFA
+	// push on the jump host. Empty or "0" → off.
+	ProxyReuse string       `yaml:"proxy_reuse,omitempty"`
+	Become     BecomeConfig `yaml:"become,omitempty"`
 	// LoginSteps is inherited by every host in the group that does not define
 	// its own login_steps (and has not set login_steps_none). Lets a whole
 	// fleet share one su/sudo escalation chain.
@@ -182,6 +186,7 @@ type HostConfig struct {
 	Alias        string   `yaml:"-" json:"-"`
 	ProxyJump    string   `yaml:"proxy_jump,omitempty" json:"proxy_jump,omitempty"`
 	ProxyCommand string   `yaml:"proxy_command,omitempty" json:"proxy_command,omitempty"`
+	ProxyReuse   string   `yaml:"proxy_reuse,omitempty" json:"proxy_reuse,omitempty"` // see GroupDefaults
 	Groups       []string `yaml:"groups,omitempty" json:"groups,omitempty"`
 	Tags         []string `yaml:"tags,omitempty" json:"tags,omitempty"`
 	// Pinned floats the host to the top of the TUI host list.
@@ -611,6 +616,9 @@ func (c *Config) ResolveHost(alias string) (HostConfig, bool) {
 		}
 		if len(h.LoginSteps) == 0 && !h.LoginStepsNone {
 			h.LoginSteps = g.LoginSteps
+		}
+		if h.ProxyReuse == "" {
+			h.ProxyReuse = g.ProxyReuse
 		}
 		if h.RootExec == nil {
 			h.RootExec = g.RootExec

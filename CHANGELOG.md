@@ -13,11 +13,17 @@ All notable changes to sshmgr are documented here. The project follows
   `root_exec: true`. Passwords come only from the keyring. The history keeps the
   SHA-256 of the command. `exec --root` runs one host at a time unless `-p` is
   given and needs `--yes` for more than 5 hosts.
+- `proxy_reuse: 10m` keeps the `ssh` connection of `proxy_command` open, so the
+  next connections send no new MFA push on the jump host. Off by default.
 
 ### Changes
 
 - `login_steps` and `~r` skip a leading `su - <user>` when the host already logs
   in as that user.
+
+### Fixes
+
+- Connections through `proxy_command` often took 3 seconds longer to close.
 
 ## 1.0.1 - 2026-12-28
 

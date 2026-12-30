@@ -156,6 +156,10 @@ func dialViaProxyCommand(h config.HostConfig) (*ssh.Client, error) {
 	expanded = strings.ReplaceAll(expanded, "%p", fmt.Sprintf("%d", h.Port))
 	statusf("[sshmgr] proxy_command: %s\n", expanded)
 
+	pcmd, err := reuseProxy(pcmd, h.ProxyReuse)
+	if err != nil {
+		return nil, err
+	}
 	cmd, err := buildProxyCommand(pcmd, h.Host, h.Port)
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ import (
 	"github.com/systeampl/sshmgr/internal/forwards"
 	"github.com/systeampl/sshmgr/internal/kvm"
 	"github.com/systeampl/sshmgr/internal/snippets"
+	"github.com/systeampl/sshmgr/internal/sshc"
 )
 
 // Severity grades each finding so the user can filter at a glance.
@@ -267,6 +268,11 @@ func Run(cfg *config.Config) []Finding {
 		}
 		if h.KVM != nil && h.KVM.Password != "" {
 			out = append(out, Finding{Severity: SevWarn, Scope: alias, Message: "plaintext KVM password in config; prefer password_keyring, password_env, or password_cmd"})
+		}
+		if _, err := sshc.ProxyReuseTime(r.ProxyReuse); err != nil {
+			out = append(out, Finding{Severity: SevError, Scope: alias, Message: err.Error()})
+		} else if r.ProxyReuse != "" && r.ProxyCommand != "" && !sshc.CanReuseProxy(r.ProxyCommand) {
+			out = append(out, Finding{Severity: SevWarn, Scope: alias, Message: "proxy_reuse has no effect, proxy_command does not call ssh"})
 		}
 		if r.RootExec != nil && *r.RootExec {
 			out = append(out, rootExecFindings(alias, r)...)
