@@ -1079,7 +1079,7 @@ type cmdConn struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
-	done   chan error
+	done   chan struct{} // closed when the subprocess has ended
 	debug  bool
 	remote string // host:port of the SSH target we're tunneling to
 }
@@ -1100,13 +1100,13 @@ func newCmdConn(cmd *exec.Cmd, remoteAddr string) (*cmdConn, error) {
 		stdout.Close()
 		return nil, fmt.Errorf("start proxy_command: %w", err)
 	}
-	c := &cmdConn{cmd: cmd, stdin: stdin, stdout: stdout, done: make(chan error, 1), debug: debugEnabled(), remote: remoteAddr}
+	c := &cmdConn{cmd: cmd, stdin: stdin, stdout: stdout, done: make(chan struct{}), debug: debugEnabled(), remote: remoteAddr}
 	if c.debug {
 		fmt.Fprintf(os.Stderr, "[cmdconn] subprocess started (pid=%d)\n", cmd.Process.Pid)
 	}
 	go func() {
 		err := cmd.Wait()
-		c.done <- err
+		close(c.done)
 		if c.debug {
 			fmt.Fprintf(os.Stderr, "[cmdconn] subprocess exited: %v\n", err)
 		}
