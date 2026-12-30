@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -216,7 +217,7 @@ func (e *expectInspector) settle(timeout, custom time.Duration) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("no shell prompt recognised after the password within %s, run the remaining steps by hand", timeout)
+			return fmt.Errorf("no shell prompt recognised within %s, run the remaining steps by hand", timeout)
 		}
 		time.Sleep(quiet / 5)
 	}
@@ -310,7 +311,7 @@ func escalateStdinPump(dst io.Writer, src io.Reader, escape byte, steps []config
 				}
 				continue
 			}
-			if err := runEscalation(steps, h, dst, insp, escalationIdle, status); err != nil && status != nil {
+			if err := escalateOnPTY(steps, h, dst, insp, escalationIdle, false, status); err != nil && status != nil {
 				status("escalation aborted: " + err.Error())
 			}
 		}
@@ -318,6 +319,43 @@ func escalateStdinPump(dst io.Writer, src io.Reader, escape byte, steps []config
 			return
 		}
 	}
+}
+
+// neededSteps drops the steps that switch to the user we already logged in as:
+// `su - admin` does nothing useful for a host with `user: admin`.
+func neededSteps(steps []config.LoginStep, user string) []config.LoginStep {
+	out := make([]config.LoginStep, 0, len(steps))
+	for _, step := range steps {
+		if len(out) == 0 && user != "" && suTarget(step.Command) == user {
+			continue
+		}
+		out = append(out, step)
+	}
+	return out
+}
+
+// suTarget returns the user of a plain `su [-|-l|--login] user`, or "".
+func suTarget(command string) string {
+	f := strings.Fields(command)
+	switch {
+	case len(f) == 2 && f[0] == "su" && !strings.HasPrefix(f[1], "-"):
+		return f[1]
+	case len(f) == 3 && f[0] == "su" && (f[1] == "-" || f[1] == "-l" || f[1] == "--login") && !strings.HasPrefix(f[2], "-"):
+		return f[2]
+	}
+	return ""
+}
+
+// escalateOnPTY runs the host's login_steps on an open shell. It is the only way
+// to escalate: the `~r` hotkey, login_steps at connect and --root all use it.
+// waitLast also waits for the prompt after the last step, for callers that go on
+// typing; the interactive modes hand the terminal to the user instead.
+func escalateOnPTY(steps []config.LoginStep, h config.HostConfig, w io.Writer, insp *expectInspector, idle time.Duration, waitLast bool, status func(string)) error {
+	needed := neededSteps(steps, h.User)
+	if status != nil && len(needed) < len(steps) {
+		status("already " + h.User + ", skipping: " + steps[0].Command)
+	}
+	return runEscalation(needed, h, w, insp, idle, waitLast, status)
 }
 
 // runEscalation drives steps against an already-open, already-pumping session:
@@ -328,7 +366,7 @@ func escalateStdinPump(dst io.Writer, src io.Reader, escape byte, steps []config
 // moves on. On a hard timeout (no output at all) or a resolution error it returns
 // WITHOUT sending that step's password, leaving the user at the live shell.
 // status, if non-nil, receives human-readable progress lines.
-func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, insp *expectInspector, idle time.Duration, status func(string)) error {
+func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, insp *expectInspector, idle time.Duration, waitLast bool, status func(string)) error {
 	for i, step := range steps {
 		if step.Command == "" {
 			return fmt.Errorf("step %d: empty command", i+1)
@@ -344,18 +382,26 @@ func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, i
 		if status != nil {
 			status("escalating: " + step.Command)
 		}
+		waitPrompt := i < len(steps)-1 || waitLast
 		if step.Expect != "" {
 			insp.arm(step.Expect)
+		} else if waitLast {
+			insp.watch()
 		}
 		if _, err := fmt.Fprintf(w, "%s\n", step.Command); err != nil {
 			return fmt.Errorf("step %d (%q): write command: %w", i+1, step.Command, err)
 		}
-		if step.Expect == "" {
-			continue
-		}
 		timeout := 30 * time.Second
 		if step.TimeoutMS > 0 {
 			timeout = time.Duration(step.TimeoutMS) * time.Millisecond
+		}
+		if step.Expect == "" {
+			if waitLast {
+				if err := insp.settle(timeout, escalationSettle); err != nil {
+					return fmt.Errorf("step %d (%q): %w", i+1, step.Command, err)
+				}
+			}
+			continue
 		}
 		matched, err := insp.wait(timeout, idle)
 		if err != nil {
@@ -369,13 +415,13 @@ func runEscalation(steps []config.LoginStep, h config.HostConfig, w io.Writer, i
 			}
 			continue
 		}
-		if i < len(steps)-1 {
+		if waitPrompt {
 			insp.watch()
 		}
 		if _, err := fmt.Fprintf(w, "%s\n", password); err != nil {
 			return fmt.Errorf("step %d (%q): write password: %w", i+1, step.Command, err)
 		}
-		if i < len(steps)-1 {
+		if waitPrompt {
 			if err := insp.settle(timeout, escalationSettle); err != nil {
 				return fmt.Errorf("step %d (%q): %w", i+1, step.Command, err)
 			}

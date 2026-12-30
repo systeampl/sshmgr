@@ -59,12 +59,7 @@ func main() {
 		if len(args) < 2 {
 			fatal("usage: sshmgr connect <alias> [command...]")
 		}
-		alias, command, forceTTY := parseConnectArgs(args[1:])
-		if command != "" {
-			cmdRunOneShot(alias, command, forceTTY)
-		} else {
-			cmdConnect(alias)
-		}
+		runConnect(args[1:])
 	case "audit":
 		cmdAudit(args[1:])
 	case "login":
@@ -131,12 +126,7 @@ func main() {
 		_ = completion.Suggest(os.Stdout, passed, word)
 	default:
 		// Allow `sshmgr [-t] <alias> [command...]`. -t forces PTY allocation.
-		alias, command, forceTTY := parseConnectArgs(args)
-		if command != "" {
-			cmdRunOneShot(alias, command, forceTTY)
-		} else {
-			cmdConnect(alias)
-		}
+		runConnect(args)
 	}
 }
 
@@ -176,6 +166,8 @@ func fullUsage(w io.Writer) {
 	fmt.Fprintln(w, "  sshmgr logout [--profile NAME] [--local]")
 	fmt.Fprintln(w, "  sshmgr [-t] <alias> [cmd…]  shell, or run one command (-t forces a TTY)")
 	fmt.Fprintln(w, "  sshmgr connect <alias> [cmd…] explicit task-oriented connection form")
+	fmt.Fprintln(w, "  sshmgr connect <alias> --root '<cmd>'")
+	fmt.Fprintln(w, "                              run one command as root through login_steps (needs root_exec: true)")
 	fmt.Fprintln(w, "  sshmgr <alias> :<snippet>   run a saved snippet by name")
 	fmt.Fprintln(w, "  sshmgr ui                   launch the TUI (manage hosts visually)")
 	fmt.Fprintln(w, "  sshmgr list [--group G] [--tag T]")
@@ -202,6 +194,7 @@ func fullUsage(w io.Writer) {
 	fmt.Fprintln(w, "  sshmgr exec [--group G|--tag T|--host a,b|--all] [-p N] [--diff] [--json] <cmd…>")
 	fmt.Fprintln(w, "                              run a command across many hosts; also --timeout D,")
 	fmt.Fprintln(w, "                              --retry N, --fail-fast, --dry-run")
+	fmt.Fprintln(w, "                              --root runs it as root, one host at a time unless -p is given")
 	fmt.Fprintln(w, "  sshmgr watch [-n SECS] <alias> <cmd…>")
 	fmt.Fprintln(w, "                              re-run a command on a host with change highlighting")
 	fmt.Fprintln(w, "  sshmgr rotate-key --new-key PATH [--group G|--tag T|--host a,b|--all] [--remove-old] [--dry-run]")

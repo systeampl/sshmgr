@@ -159,6 +159,9 @@ type Options struct {
 	Retry    int           // extra attempts for a failed host (0 → try once)
 	FailFast bool          // stop launching new hosts once one has failed
 	Quiet    bool          // suppress live [alias] streaming (machine-readable mode)
+	Root     bool          // run as root through the host's login_steps
+	// OnRoot is called for each host right before the command runs as root.
+	OnRoot func(alias string)
 }
 
 // Run executes cmd on each alias, bounded by opts.Parallel. Unless opts.Quiet
@@ -251,18 +254,29 @@ func withTimeout(alias string, d time.Duration, fn func(context.Context) Result)
 
 func runAttempt(cfg *config.Config, alias, cmd string, opts Options) Result {
 	return withTimeout(alias, opts.Timeout, func(ctx context.Context) Result {
-		return runOne(ctx, cfg, alias, cmd, opts.Quiet)
+		return runOne(ctx, cfg, alias, cmd, opts)
 	})
 }
 
-func runOne(ctx context.Context, cfg *config.Config, alias, cmd string, quiet bool) (r Result) {
+func runOne(ctx context.Context, cfg *config.Config, alias, cmd string, opts Options) (r Result) {
 	start := time.Now()
 	r = Result{Alias: alias}
 	defer func() { r.Duration = time.Since(start) }()
 
 	emit := func(color tcell.Color, line string) {
-		if !quiet {
+		if !opts.Quiet {
 			writeLine(alias, color, line)
+		}
+	}
+
+	if opts.Root {
+		h, _ := cfg.ResolveHost(alias)
+		if err := sshc.CheckRoot(h); err != nil {
+			r.Err = err
+			r.ExitCode = 1
+			r.FailedStage = "connect"
+			emit(theme.Current.Error, err.Error())
+			return r
 		}
 	}
 
@@ -322,19 +336,19 @@ func runOne(ctx context.Context, cfg *config.Config, alias, cmd string, quiet bo
 		}
 	}()
 
-	session, err := client.NewSession()
-	if err != nil {
-		r.Err = err
-		r.ExitCode = 255
-		r.FailedStage = "connect"
-		return r
+	run := func(out io.Writer) (int, error) { return runPlain(client, cmd, out) }
+	if opts.Root {
+		run = func(out io.Writer) (int, error) {
+			h, _ := cfg.ResolveHost(alias)
+			if opts.OnRoot != nil {
+				opts.OnRoot(alias)
+			}
+			return sshc.RunRoot(client, h, cmd, out)
+		}
 	}
-	defer session.Close()
 
 	combined := newCappedBuffer(32 << 20)
 	pr, pw := io.Pipe()
-	session.Stdout = pw
-	session.Stderr = pw
 	streamDone := make(chan error, 1)
 	go func() {
 		// ReadSlice keeps the live-render buffer bounded. A very long logical line
@@ -361,7 +375,7 @@ func runOne(ctx context.Context, cfg *config.Config, alias, cmd string, quiet bo
 		}
 	}()
 
-	err = session.Run(cmd)
+	code, err := run(pw)
 	pw.Close()
 	readErr := <-streamDone
 
@@ -372,19 +386,46 @@ func runOne(ctx context.Context, cfg *config.Config, alias, cmd string, quiet bo
 		r.FailedStage = "command"
 		return r
 	}
-	if err == nil {
-		r.ExitCode = 0
-		return r
-	}
-	if ee, ok := err.(*ssh.ExitError); ok {
-		r.ExitCode = ee.ExitStatus()
+	r.ExitCode = code
+	var open *sessionError
+	switch {
+	case errors.As(err, &open):
+		r.Err = open.err
+		r.ExitCode = 255
+		r.FailedStage = "connect"
+	case err != nil:
+		r.Err = err
+		r.ExitCode = 1
 		r.FailedStage = "command"
-		return r
+		if opts.Root {
+			emit(theme.Current.Error, err.Error())
+		}
+	case code != 0:
+		r.FailedStage = "command"
 	}
-	r.Err = err
-	r.ExitCode = 1
-	r.FailedStage = "command"
 	return r
+}
+
+// sessionError is a failure to open the session, before the command started.
+type sessionError struct{ err error }
+
+func (e *sessionError) Error() string { return e.err.Error() }
+
+// runPlain runs cmd as the login user and returns its exit code.
+func runPlain(client *ssh.Client, cmd string, out io.Writer) (int, error) {
+	session, err := client.NewSession()
+	if err != nil {
+		return 255, &sessionError{err}
+	}
+	defer session.Close()
+	session.Stdout = out
+	session.Stderr = out
+	err = session.Run(cmd)
+	var exit *ssh.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitStatus(), nil
+	}
+	return 0, err
 }
 
 type cappedBuffer struct {

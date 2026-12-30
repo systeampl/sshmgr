@@ -12,6 +12,7 @@ import (
 	"github.com/systeampl/sshmgr/internal/config"
 	exec_ "github.com/systeampl/sshmgr/internal/exec"
 	"github.com/systeampl/sshmgr/internal/external"
+	"github.com/systeampl/sshmgr/internal/sshc"
 )
 
 func selectAliases(cfg *config.Config, group, tag, hosts string, all bool) []string {
@@ -51,6 +52,18 @@ func recordLogin(alias, action string) {
 		return
 	}
 	_ = config.RecordLogin(path, alias, action, time.Now())
+}
+
+// recordRoot audits a command run through --root. The history gets the hash of
+// the command, not its text. A lost entry is reported, unlike in recordLogin.
+func recordRoot(alias, command string) {
+	path, err := config.Path()
+	if err == nil {
+		err = config.RecordRootCommand(path, alias, sshc.CommandHash(command), time.Now())
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[sshmgr] cannot write the --root command on %s to the history: %v\n", alias, err)
+	}
 }
 
 // persistTransferLog appends a TransferEntry to the config file, capped at 200.

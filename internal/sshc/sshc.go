@@ -952,7 +952,7 @@ func InteractiveShell(client *ssh.Client, h config.HostConfig, steps []config.Lo
 // manual mode's passwordless-sudo heuristic: automatic mode requires the
 // configured prompt or a hard timeout and never advances on mere silence.
 func runLoginChain(steps []config.LoginStep, h config.HostConfig, stdin io.Writer, insp *expectInspector) error {
-	return runEscalation(steps, h, stdin, insp, 0, nil)
+	return escalateOnPTY(steps, h, stdin, insp, 0, false, nil)
 }
 
 func shellQuote(s string) string {

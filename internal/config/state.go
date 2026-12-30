@@ -104,8 +104,18 @@ func saveRuntimeState(path string, state runtimeState) error {
 // RecordLogin records one successful user-visible action without touching the
 // declarative config file.
 func RecordLogin(configPath, alias, action string, when time.Time) error {
+	return recordLoginEntry(configPath, LoginEntry{Alias: alias, Action: action, When: when.UTC().Format(time.RFC3339)})
+}
+
+// RecordRootCommand records a command run as root, by its hash only.
+func RecordRootCommand(configPath, alias, commandHash string, when time.Time) error {
+	return recordLoginEntry(configPath, LoginEntry{
+		Alias: alias, Action: "root", When: when.UTC().Format(time.RFC3339), Root: true, CommandHash: commandHash,
+	})
+}
+
+func recordLoginEntry(configPath string, entry LoginEntry) error {
 	return updateRuntimeState(configPath, func(state *runtimeState) {
-		entry := LoginEntry{Alias: alias, Action: action, When: when.UTC().Format(time.RFC3339)}
 		state.LoginHistory = append([]LoginEntry{entry}, state.LoginHistory...)
 		if len(state.LoginHistory) > 500 {
 			state.LoginHistory = state.LoginHistory[:500]

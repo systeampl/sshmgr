@@ -5,6 +5,20 @@ All notable changes to sshmgr are documented here. The project follows
 
 ## Unreleased
 
+### Features
+
+- `sshmgr connect <alias> --root '<cmd>'` and `sshmgr exec --root '<cmd>'` run one
+  command as root through the host's `login_steps`, the same chain as `~r`, and
+  return its output and exit code. Off by default, enable it with
+  `root_exec: true`. Passwords come only from the keyring. The history keeps the
+  SHA-256 of the command. `exec --root` runs one host at a time unless `-p` is
+  given and needs `--yes` for more than 5 hosts.
+
+### Changes
+
+- `login_steps` and `~r` skip a leading `su - <user>` when the host already logs
+  in as that user.
+
 ## 1.0.1 - 2026-12-28
 
 ### Fixes

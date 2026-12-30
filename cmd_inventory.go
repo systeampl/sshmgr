@@ -50,7 +50,11 @@ func cmdHistory(args []string) {
 			return
 		}
 		for _, e := range cfg.LoginHistory {
-			fmt.Printf("%s  %-7s %s\n", e.When, e.Action, e.Alias)
+			fmt.Printf("%s  %-7s %s", e.When, e.Action, e.Alias)
+			if e.Root {
+				fmt.Printf("  root=true %s", e.CommandHash)
+			}
+			fmt.Println()
 		}
 	default:
 		fatal("usage: sshmgr history [transfers|forwards|logins]")

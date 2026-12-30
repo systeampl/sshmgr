@@ -593,6 +593,7 @@ hosts:
 | `become` | map | `{method: sudo\|su, user: name}` — runs commands wrapped in sudo/su |
 | `login_steps` | list | post-login chain (see below); inheritable from a group |
 | `login_steps_none` | bool | opt this host out of a group-inherited `login_steps` chain |
+| `root_exec` | bool | allow `connect --root` and `exec --root` (default false), see below |
 | `login_steps_auto` | bool | run `login_steps` at connect (default true); set false to use the `~r` hotkey instead |
 | `escalate_key` | string | escape character for the in-session escalation hotkey (default `~`) |
 | `kvm` | map | out-of-band KVM controller (see below); inheritable from a group |
@@ -786,6 +787,31 @@ hosts:
 
 On non-MFA hosts you can leave `login_steps_auto` unset (default true) to keep the
 old auto-at-connect behavior; `~r` still works there as a manual re-trigger.
+
+**One command as root, without the keyboard.** `--root` logs in, runs the same
+chain as `~r`, executes one command as root, returns its output and exit code and
+logs out:
+
+```bash
+sshmgr connect web01 --root 'postconf -n'
+sshmgr exec --host web01,web02 --root 'systemctl is-active postfix'
+```
+
+It is off by default. Turn it on for a host or a group with `root_exec: true`; a
+host can opt out of its group with `root_exec: false`. sshmgr versions without
+`--root` may refuse a config that contains `root_exec`.
+
+- Passwords come only from `password_keyring`. They are read before connecting,
+  so a missing entry fails at once. They are never shown, logged or stored.
+- A wrong password, a timeout or a shell that is not root means that the command
+  is not run and the exit code is not 0.
+- A leading `su - <user>` is skipped when the host already logs in as that user.
+  This applies to `~r` and to `login_steps` at connect as well.
+- stdout and stderr come back together, and the command has no stdin or terminal.
+- `exec --root` works on one host at a time unless you pass `-p`, needs `--yes`
+  for more than 5 hosts, and starts nowhere if one of the hosts would refuse.
+- `sshmgr history logins` shows the time, the alias, `root=true` and the SHA-256
+  of the command, not its text.
 
 ### KVM — out-of-band power
 

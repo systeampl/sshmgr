@@ -12,23 +12,52 @@ import (
 	"github.com/systeampl/sshmgr/internal/sshc"
 )
 
-func parseConnectArgs(args []string) (alias, command string, forceTTY bool) {
-	rest := args
-	if len(rest) > 0 && rest[0] == "-t" {
-		forceTTY = true
-		rest = rest[1:]
-	}
-	if len(rest) == 0 {
-		return "", "", forceTTY
-	}
-	alias = rest[0]
-	if len(rest) > 1 {
-		command = strings.Join(rest[1:], " ")
-	}
-	return alias, command, forceTTY
+type connectArgs struct {
+	alias, command string
+	forceTTY, root bool
 }
 
-func cmdRunOneShot(alias, command string, forceTTY bool) {
+// parseConnectArgs reads `[-t] [--root] <alias> [--root] [command...]`. After the
+// first word of the command nothing is an sshmgr flag any more.
+func parseConnectArgs(args []string) (c connectArgs) {
+	rest := args
+	flags := func() {
+		for len(rest) > 0 && (rest[0] == "-t" && c.alias == "" || rest[0] == "--root") {
+			if rest[0] == "-t" {
+				c.forceTTY = true
+			} else {
+				c.root = true
+			}
+			rest = rest[1:]
+		}
+	}
+	flags()
+	if len(rest) == 0 {
+		return c
+	}
+	c.alias = rest[0]
+	rest = rest[1:]
+	flags()
+	c.command = strings.Join(rest, " ")
+	return c
+}
+
+// runConnect opens a shell or runs one command, as asked for in args.
+func runConnect(args []string) {
+	c := parseConnectArgs(args)
+	switch {
+	case c.root && (c.alias == "" || strings.TrimSpace(c.command) == ""):
+		fatal("usage: sshmgr connect <alias> --root '<command>'")
+	case c.root && c.forceTTY:
+		fatal("-t cannot be used with --root, the command runs without a terminal")
+	case c.command != "":
+		cmdRunOneShot(c.alias, c.command, c.forceTTY, c.root)
+	default:
+		cmdConnect(c.alias)
+	}
+}
+
+func cmdRunOneShot(alias, command string, forceTTY, root bool) {
 	cfg, _, err := config.Load()
 	if err != nil {
 		fatal(err.Error())
@@ -46,6 +75,11 @@ func cmdRunOneShot(alias, command string, forceTTY bool) {
 			fatal("no snippet named " + strconv.Quote(name) + " on host " + alias)
 		}
 		command = snip.Command
+	}
+	if root {
+		if err := sshc.CheckRoot(h); err != nil {
+			fatal(alias + ": " + err.Error())
+		}
 	}
 	// External hosts run the one-shot command (and snippets, already
 	// resolved above) through the system ssh client.
@@ -65,8 +99,14 @@ func cmdRunOneShot(alias, command string, forceTTY bool) {
 		fatal(err.Error())
 	}
 	defer sshc.CloseChain(client)
-	recordLogin(alias, "exec")
-	code, err := sshc.RunOneShot(client, command, forceTTY)
+	var code int
+	if root {
+		recordRoot(alias, command)
+		code, err = sshc.RunRoot(client, h, command, os.Stdout)
+	} else {
+		recordLogin(alias, "exec")
+		code, err = sshc.RunOneShot(client, command, forceTTY)
+	}
 	if err != nil {
 		fatal(err.Error())
 	}

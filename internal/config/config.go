@@ -94,6 +94,10 @@ type LoginEntry struct {
 	Alias  string `yaml:"alias"`
 	Action string `yaml:"action"`
 	When   string `yaml:"when"`
+	// Root marks a command run through --root. CommandHash is the SHA-256 of
+	// that command, its text is never stored.
+	Root        bool   `yaml:"root,omitempty"`
+	CommandHash string `yaml:"command_hash,omitempty"`
 }
 
 // GroupDefaults are inherited by hosts that list the group in their `groups:` field.
@@ -124,6 +128,8 @@ type GroupDefaults struct {
 	// EscalateKey overrides the in-session escalation escape character (default
 	// "~", OpenSSH-style, recognised only at line start).
 	EscalateKey string `yaml:"escalate_key,omitempty"`
+	// RootExec allows `connect --root` and `exec --root` on the group's hosts.
+	RootExec *bool `yaml:"root_exec,omitempty"`
 	// KVM is the out-of-band controller, inherited by hosts without their own.
 	KVM                 *KVMConfig `yaml:"kvm,omitempty"`
 	Tags                []string   `yaml:"tags,omitempty"`
@@ -195,6 +201,9 @@ type HostConfig struct {
 	LoginStepsAuto *bool `yaml:"login_steps_auto,omitempty" json:"login_steps_auto,omitempty"`
 	// EscalateKey overrides the escalation escape character (default "~").
 	EscalateKey string `yaml:"escalate_key,omitempty" json:"escalate_key,omitempty"`
+	// RootExec allows --root on this host: nil or false → refused. A value here
+	// wins over the group's.
+	RootExec *bool `yaml:"root_exec,omitempty" json:"root_exec,omitempty"`
 	// KVM is this host's out-of-band controller (inherited from group if unset).
 	KVM      *KVMConfig `yaml:"kvm,omitempty" json:"kvm,omitempty"`
 	Commands []string   `yaml:"commands,omitempty" json:"commands,omitempty"`
@@ -602,6 +611,9 @@ func (c *Config) ResolveHost(alias string) (HostConfig, bool) {
 		}
 		if len(h.LoginSteps) == 0 && !h.LoginStepsNone {
 			h.LoginSteps = g.LoginSteps
+		}
+		if h.RootExec == nil {
+			h.RootExec = g.RootExec
 		}
 		if h.LoginStepsAuto == nil {
 			h.LoginStepsAuto = g.LoginStepsAuto

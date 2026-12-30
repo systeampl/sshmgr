@@ -2,14 +2,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/systeampl/sshmgr/internal/config"
 	exec_ "github.com/systeampl/sshmgr/internal/exec"
+	"github.com/systeampl/sshmgr/internal/sshc"
 	"github.com/systeampl/sshmgr/internal/theme"
 	"github.com/systeampl/sshmgr/internal/tui"
 
@@ -30,11 +33,13 @@ func cmdExec(args []string) {
 	timeout := fs.Duration("timeout", 0, "per-host timeout, e.g. 30s (0 = no limit)")
 	retry := fs.Int("retry", 0, "retry each failed host up to N more times")
 	failFast := fs.Bool("fail-fast", false, "stop launching new hosts after the first failure")
+	root := fs.Bool("root", false, "run the command as root through login_steps (needs root_exec: true)")
+	yes := fs.Bool("yes", false, "confirm --root on more than "+strconv.Itoa(rootConfirmAbove)+" hosts")
 	_ = fs.Parse(args)
 
 	rest := fs.Args()
 	if len(rest) < 1 {
-		fatal("usage: sshmgr exec [--group G|--tag T|--host a,b|--all] [-p N] [--timeout D] [--retry N] [--fail-fast] [--diff] [--json] [--dry-run] <command…>")
+		fatal("usage: sshmgr exec [--root [--yes]] [--group G|--tag T|--host a,b|--all] [-p N] [--timeout D] [--retry N] [--fail-fast] [--diff] [--json] [--dry-run] <command…>")
 	}
 	cmd := strings.Join(rest, " ")
 	if *retry < 0 {
@@ -61,17 +66,33 @@ func cmdExec(args []string) {
 		fatal("no hosts matched the selector (try --group, --tag, --host, or --all)")
 	}
 
+	if *root {
+		parallelSet := false
+		fs.Visit(func(f *flag.Flag) { parallelSet = parallelSet || f.Name == "p" })
+		if !parallelSet {
+			*parallel = 1
+		}
+		if err := checkRootFleet(cfg, aliases, *yes || *dryRun); err != nil {
+			fatal(err.Error())
+		}
+	}
+
 	if *dryRun {
 		if *jsonOut {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(struct {
 				DryRun bool     `json:"dry_run"`
+				Root   bool     `json:"root,omitempty"`
 				Hosts  []string `json:"hosts"`
-			}{true, aliases})
+			}{true, *root, aliases})
 			return
 		}
-		fmt.Fprintf(os.Stderr, "[sshmgr] dry-run — would run %q on %d host(s):\n", cmd, len(aliases))
+		as := ""
+		if *root {
+			as = " as root"
+		}
+		fmt.Fprintf(os.Stderr, "[sshmgr] dry-run — would run %q%s on %d host(s):\n", cmd, as, len(aliases))
 		for _, a := range aliases {
 			fmt.Println("  " + a)
 		}
@@ -84,6 +105,8 @@ func cmdExec(args []string) {
 		Retry:    *retry,
 		FailFast: *failFast,
 		Quiet:    *jsonOut,
+		Root:     *root,
+		OnRoot:   func(alias string) { recordRoot(alias, cmd) },
 	}
 	if !*jsonOut {
 		fmt.Fprintf(os.Stderr, "[sshmgr] running on %d host(s) with parallelism=%d\n", len(aliases), *parallel)
@@ -130,6 +153,28 @@ func cmdExec(args []string) {
 	if exec_.AnyFailed(results) {
 		os.Exit(1)
 	}
+}
+
+// rootConfirmAbove is how many hosts `exec --root` accepts without --yes.
+const rootConfirmAbove = 5
+
+// checkRootFleet refuses the whole run when --root cannot work on one of the
+// hosts: a fleet half changed because of a typo in the config is worse.
+func checkRootFleet(cfg *config.Config, aliases []string, confirmed bool) error {
+	var problems []string
+	for _, alias := range aliases {
+		h, _ := cfg.ResolveHost(alias)
+		if err := sshc.CheckRoot(h); err != nil {
+			problems = append(problems, alias+": "+err.Error())
+		}
+	}
+	if len(problems) > 0 {
+		return errors.New("--root refused, nothing was run:\n  " + strings.Join(problems, "\n  "))
+	}
+	if len(aliases) > rootConfirmAbove && !confirmed {
+		return fmt.Errorf("--root would run on %d hosts, add --yes to confirm (or --dry-run to list them)", len(aliases))
+	}
+	return nil
 }
 
 // emitExecJSON writes the machine-readable exec result to stdout and returns
