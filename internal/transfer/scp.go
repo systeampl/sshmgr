@@ -44,6 +44,8 @@ func SCP(client *ssh.Client, src, dst string, recursive bool) error {
 		return errors.New("scp: exactly one of src/dst must be remote (alias:/path)")
 	}
 
+	srcPath, dstPath = expandSides(srcPath, dstPath, srcIsRemote)
+
 	sc, err := sftp.NewClient(client)
 	if err != nil {
 		return fmt.Errorf("sftp init: %w", err)
@@ -54,6 +56,35 @@ func SCP(client *ssh.Client, src, dst string, recursive bool) error {
 		return download(sc, srcPath, dstPath, recursive, srcAlias)
 	}
 	return upload(sc, srcPath, dstPath, recursive, dstAlias)
+}
+
+// expandSides resolves a leading ~ on the remote side. SFTP has no ~, but the
+// session starts in the home directory, so a relative path means the same.
+func expandSides(src, dst string, srcIsRemote bool) (string, string) {
+	if srcIsRemote {
+		return remoteHome(src), dst
+	}
+	return src, remoteHome(dst)
+}
+
+func remoteHome(p string) string {
+	if p == "~" || p == "~/" {
+		return "."
+	}
+	return strings.TrimPrefix(p, "~/")
+}
+
+// dirNameUnder is the name a copied directory gets inside an existing target,
+// as with scp -r. "dir/." and ".." name no directory: their content is copied
+// into the target itself.
+func dirNameUnder(dir string) string {
+	if strings.HasSuffix(dir, "/.") {
+		return ""
+	}
+	if name := filepath.Base(dir); name != ".." && name != "/" && name != "." {
+		return name
+	}
+	return ""
 }
 
 func download(sc *sftp.Client, remote, local string, recursive bool, alias string) error {
@@ -67,6 +98,9 @@ func download(sc *sftp.Client, remote, local string, recursive bool, alias strin
 	if info.IsDir() {
 		if !recursive {
 			return fmt.Errorf("%s is a directory (use -r)", remote)
+		}
+		if li, err := os.Stat(local); err == nil && li.IsDir() {
+			local = filepath.Join(local, dirNameUnder(remote))
 		}
 		return downloadDir(sc, remote, local, alias)
 	}
@@ -155,6 +189,9 @@ func upload(sc *sftp.Client, local, remote string, recursive bool, alias string)
 	if info.IsDir() {
 		if !recursive {
 			return fmt.Errorf("%s is a directory (use -r)", local)
+		}
+		if ri, err := sc.Stat(remote); err == nil && ri.IsDir() {
+			remote = path(remote, dirNameUnder(local))
 		}
 		return uploadDir(sc, local, remote, alias)
 	}

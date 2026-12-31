@@ -23,6 +23,15 @@ All notable changes to sshmgr are documented here. The project follows
 
 ### Fixes
 
+- `sshmgr import ... FILE --dry-run` wrote the config: flags after the file name
+  were ignored. `import`, `scp`, `fwd run` and `fwd add` now read flags in any
+  position. `rotate-key` and `list` refuse stray words; `rotate-key --host web01
+  typo --dry-run` changed the host.
+- `scp -r dir host:/existing` copies to `/existing/dir`, as `scp` does. It put the
+  content straight into `/existing` and overwrote files with the same name. Use
+  `dir/.` to copy the content only.
+- `scp` accepts `host:~/path`.
+- File manager: Esc closes the "Create directory" dialog.
 - Connections through `proxy_command` often took 3 seconds longer to close.
 
 ## 1.0.1 - 2026-12-28

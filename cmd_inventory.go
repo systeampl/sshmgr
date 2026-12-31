@@ -65,7 +65,7 @@ func cmdList(args []string) {
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
 	groupFilter := fs.String("group", "", "show only hosts in this group")
 	tagFilter := fs.String("tag", "", "show only hosts with this tag")
-	_ = fs.Parse(args)
+	parseFlagsOnly(fs, args)
 
 	cfg, path, err := config.Load()
 	if err != nil {

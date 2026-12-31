@@ -678,6 +678,10 @@ func (fm *fileManager) inputPrompt(label, def string, onDone func(string)) {
 			fm.pages.RemovePage("input")
 			fm.app.SetFocus(fm.activeTable())
 		})
+	form.SetCancelFunc(func() {
+		fm.pages.RemovePage("input")
+		fm.app.SetFocus(fm.activeTable())
+	})
 	form.SetBorder(true).SetBorderColor(theme.Current.Primary).SetTitle(" " + label + " ").SetTitleColor(theme.Current.Primary)
 	form.SetButtonBackgroundColor(theme.Current.Primary).SetButtonTextColor(theme.Current.Inverse)
 	fm.pages.AddPage("input", centered(form, 60, 7), true, true)
