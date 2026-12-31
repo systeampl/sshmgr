@@ -13,6 +13,7 @@ import (
 	"github.com/systeampl/sshmgr/internal/forwards"
 	"github.com/systeampl/sshmgr/internal/kvm"
 	"github.com/systeampl/sshmgr/internal/snippets"
+	"github.com/systeampl/sshmgr/internal/sshc"
 )
 
 // Severity grades each finding so the user can filter at a glance.
@@ -55,6 +56,25 @@ func Summarize(findings []Finding) Report {
 		}
 	}
 	return r
+}
+
+// rootExecFindings explains why `--root` would be refused although root_exec is
+// on. It does not read any password.
+func rootExecFindings(alias string, r config.HostConfig) []Finding {
+	warn := func(msg string) Finding { return Finding{Severity: SevWarn, Scope: alias, Message: msg} }
+	if r.External {
+		return []Finding{warn("root_exec has no effect on external hosts")}
+	}
+	if len(r.LoginSteps) == 0 && r.User != "root" {
+		return []Finding{warn("root_exec is on, but the host has no login_steps to become root")}
+	}
+	var out []Finding
+	for i, step := range r.LoginSteps {
+		if step.Expect != "" && (step.PasswordKeyring == "" || step.Response != "" || step.PasswordEnv != "") {
+			out = append(out, warn(fmt.Sprintf("root_exec needs password_keyring in login_steps[%d], --root accepts no other password source", i)))
+		}
+	}
+	return out
 }
 
 // Run produces a list of findings for cfg, sorted by severity then scope.
@@ -248,6 +268,14 @@ func Run(cfg *config.Config) []Finding {
 		}
 		if h.KVM != nil && h.KVM.Password != "" {
 			out = append(out, Finding{Severity: SevWarn, Scope: alias, Message: "plaintext KVM password in config; prefer password_keyring, password_env, or password_cmd"})
+		}
+		if _, err := sshc.ProxyReuseTime(r.ProxyReuse); err != nil {
+			out = append(out, Finding{Severity: SevError, Scope: alias, Message: err.Error()})
+		} else if r.ProxyReuse != "" && r.ProxyCommand != "" && !sshc.CanReuseProxy(r.ProxyCommand) {
+			out = append(out, Finding{Severity: SevWarn, Scope: alias, Message: "proxy_reuse has no effect, proxy_command does not call ssh"})
+		}
+		if r.RootExec != nil && *r.RootExec {
+			out = append(out, rootExecFindings(alias, r)...)
 		}
 		if h.External && (h.X11Forward || h.ForwardAgent || len(h.LoginSteps) > 0 || h.Persistent != "") {
 			out = append(out, Finding{Severity: SevInfo, Scope: alias, Message: "native session options (x11/agent/login_steps/persistent) are ignored for external hosts"})

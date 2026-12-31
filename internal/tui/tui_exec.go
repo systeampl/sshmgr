@@ -26,7 +26,19 @@ func (s *uiState) scopeSelector() (label string, args []string, ok bool) {
 	// On a tree group node currentAlias is "" — scope to the whole group.
 	alias := s.currentAlias()
 	if alias == "" {
-		if g := s.currentGroup(); g != "" {
+		g := s.currentGroup()
+		if g == ungroupedNode {
+			var aliases []string
+			for name, h := range s.cfg.Hosts {
+				if len(h.Groups) == 0 {
+					aliases = append(aliases, name)
+				}
+			}
+			sort.Strings(aliases)
+			return fmt.Sprintf("%d host(s) without a group", len(aliases)),
+				[]string{"--host", strings.Join(aliases, ",")}, len(aliases) > 0
+		}
+		if g != "" {
 			return "group " + g, []string{"--group", g}, true
 		}
 		return "", nil, false

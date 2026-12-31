@@ -3,7 +3,52 @@
 All notable changes to sshmgr are documented here. The project follows
 [Semantic Versioning](https://semver.org/) once release tags are published.
 
-## Unreleased
+## 1.1.0 - 2026-12-31
+
+### Features
+
+- `sshmgr connect <alias> --root '<cmd>'` and `sshmgr exec --root '<cmd>'` run one
+  command as root through the host's `login_steps`, the same chain as `~r`, and
+  return its output and exit code. Off by default, enable it with
+  `root_exec: true`. Passwords come only from the keyring. The history keeps the
+  SHA-256 of the command and the shell history on the host stays untouched. `exec --root` runs one host at a time unless `-p` is
+  given and needs `--yes` for more than 5 hosts.
+- `proxy_reuse: 10m` keeps the `ssh` connection of `proxy_command` open, so the
+  next connections send no new MFA push on the jump host. Off by default.
+
+### Changes
+
+- `login_steps` and `~r` skip a leading `su - <user>` when the host already logs
+  in as that user.
+
+### Fixes
+
+- `sshmgr import ... FILE --dry-run` wrote the config: flags after the file name
+  were ignored. `import`, `scp`, `fwd run` and `fwd add` now read flags in any
+  position. `rotate-key` and `list` refuse stray words; `rotate-key --host web01
+  typo --dry-run` changed the host.
+- `scp -r dir host:/existing` copies to `/existing/dir`, as `scp` does. It put the
+  content straight into `/existing` and overwrote files with the same name. Use
+  `dir/.` to copy the content only.
+- `scp` accepts `host:~/path`.
+- Editing a host in the TUI, even only its name, wrote `port: 22` and
+  `auto_duo_push`/`auto_accept_host_key: false` to it and so switched off what it
+  inherits from its groups. The form now shows the inherited values and saves
+  only what was changed.
+- On the "(ungrouped)" node of the TUI tree, run command, audit and playbook ended
+  the TUI with "unknown or empty group". They now work on the hosts without a
+  group, and rename and delete refuse that node.
+- Dialogs fit a small terminal. In 80x24 the edit host dialog had no visible
+  Save button and the help started in the middle.
+- `sshmgr edit` reports a config that no longer loads instead of ending quietly.
+- Esc closes every dialog of the TUI and the file manager. New group, rename,
+  run command, watch, new snippet and port forward ignored it.
+- File manager: after a copy, a delete or a refresh the cursor stays where it was.
+  It jumped to the top, so the next F5 copied something else.
+- File manager: the sync dialog showed the wrong direction for remote to local, and
+  a long list hid the buttons and the direction.
+- The add and edit host dialog no longer draws over its own border.
+- Connections through `proxy_command` often took 3 seconds longer to close.
 
 ## 1.0.1 - 2026-12-28
 

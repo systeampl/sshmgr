@@ -18,14 +18,12 @@ func (s *uiState) openForm(originalAlias string, h config.HostConfig) {
 
 	alias := originalAlias
 	host := h.Host
-	port := h.Port
-	if port == 0 {
-		port = 22
-	}
+	shown := shownInherited(s.cfg, originalAlias, h)
+	port := shown.port
 	usr := h.User
 	key := h.Key
-	autoDuo := h.AutoDuoPush
-	autoHostKey := h.AutoAcceptHostKey
+	autoDuo := shown.autoDuo
+	autoHostKey := shown.autoHostKey
 	external := h.External
 	pinned := h.Pinned
 	proxyJump := h.ProxyJump
@@ -48,27 +46,27 @@ func (s *uiState) openForm(originalAlias string, h config.HostConfig) {
 	}
 
 	form.AddInputField("alias", alias, 30, nil, func(v string) { alias = strings.TrimSpace(v) })
-	form.AddInputField("host", host, 40, nil, func(v string) { host = strings.TrimSpace(v) })
+	form.AddInputField("host", host, 0, nil, func(v string) { host = strings.TrimSpace(v) })
 	form.AddInputField("port", strconv.Itoa(port), 6, tview.InputFieldInteger, func(v string) {
 		if n, err := strconv.Atoi(v); err == nil {
 			port = n
 		}
 	})
 	form.AddInputField("user", usr, 30, nil, func(v string) { usr = strings.TrimSpace(v) })
-	form.AddInputField("key (path)", key, 50, nil, func(v string) { key = strings.TrimSpace(v) })
+	form.AddInputField("key (path)", key, 0, nil, func(v string) { key = strings.TrimSpace(v) })
 	form.AddCheckbox("auto_duo_push", autoDuo, func(v bool) { autoDuo = v })
 	form.AddCheckbox("auto_accept_host_key", autoHostKey, func(v bool) { autoHostKey = v })
 	form.AddCheckbox("external (just exec `ssh <host>`)", external, func(v bool) { external = v })
 	form.AddCheckbox("pinned (float to the top of the list)", pinned, func(v bool) { pinned = v })
-	form.AddInputField("groups (comma-sep)", groups, 40, nil, func(v string) { groups = v })
-	form.AddInputField("tags (comma-sep)", tags, 40, nil, func(v string) { tags = v })
+	form.AddInputField("groups (comma-sep)", groups, 0, nil, func(v string) { groups = v })
+	form.AddInputField("tags (comma-sep)", tags, 0, nil, func(v string) { tags = v })
 	form.AddInputField("proxy_jump (alias)", proxyJump, 30, nil, func(v string) { proxyJump = strings.TrimSpace(v) })
-	form.AddInputField("proxy_command", proxyCommand, 50, nil, func(v string) { proxyCommand = v })
+	form.AddInputField("proxy_command", proxyCommand, 0, nil, func(v string) { proxyCommand = v })
 	form.AddInputField("become user", becomeUser, 30, nil, func(v string) { becomeUser = strings.TrimSpace(v) })
 	form.AddDropDown("become method", []string{"sudo", "su"}, indexOf([]string{"sudo", "su"}, becomeMethod), func(v string, _ int) { becomeMethod = v })
 	form.AddTextArea("commands (one per line)", commands, 60, 6, 0, func(v string) { commands = v })
 	form.AddCheckbox("kvm configured", kvmEnabled, func(v bool) { kvmEnabled = v })
-	form.AddInputField("kvm host (ip/name)", kvmHost, 40, nil, func(v string) { kvmHost = strings.TrimSpace(v) })
+	form.AddInputField("kvm host (ip/name)", kvmHost, 0, nil, func(v string) { kvmHost = strings.TrimSpace(v) })
 	form.AddInputField("kvm scheme (http/https)", kvmScheme, 12, nil, func(v string) { kvmScheme = strings.TrimSpace(v) })
 	form.AddInputField("kvm user", kvmUser, 20, nil, func(v string) { kvmUser = strings.TrimSpace(v) })
 	form.AddInputField("kvm password_keyring", kvmKeyring, 30, nil, func(v string) { kvmKeyring = strings.TrimSpace(v) })
@@ -121,11 +119,9 @@ func (s *uiState) openForm(originalAlias string, h config.HostConfig) {
 		// backends, login_steps, X11, agent forwarding, timeouts, snippets, etc.).
 		newHost := h
 		newHost.Host = host
-		newHost.Port = port
+		shown.apply(&newHost, inherited{port, autoDuo, autoHostKey})
 		newHost.User = usr
 		newHost.Key = key
-		newHost.SetAutoDuoPush(autoDuo)
-		newHost.SetAutoAcceptHostKey(autoHostKey)
 		newHost.External = external
 		newHost.Pinned = pinned
 		newHost.ProxyJump = proxyJump
@@ -195,10 +191,42 @@ func (s *uiState) openForm(originalAlias string, h config.HostConfig) {
 	})
 	form.AddButton("Cancel", closeForm)
 
-	form.SetCancelFunc(closeForm)
-
 	s.pages.AddPage("form", centered(form, 76, 32), true, true)
 	s.app.SetFocus(form)
+}
+
+// inherited holds the form fields that a group can supply and that have no empty
+// state on screen, so the form cannot tell "not set" from "set to this".
+type inherited struct {
+	port                 int
+	autoDuo, autoHostKey bool
+}
+
+// shownInherited is what the form starts with: the values in force for the
+// host, its groups included.
+func shownInherited(cfg *config.Config, alias string, raw config.HostConfig) inherited {
+	h := raw
+	if resolved, ok := cfg.ResolveHost(alias); ok {
+		h = resolved
+	}
+	if h.Port == 0 {
+		h.Port = 22
+	}
+	return inherited{h.Port, h.AutoDuoPush, h.AutoAcceptHostKey}
+}
+
+// apply writes only what the user changed. Writing the rest would pin the
+// host's own port 22 and "off" over the settings of its groups.
+func (shown inherited) apply(h *config.HostConfig, now inherited) {
+	if now.port != shown.port {
+		h.Port = now.port
+	}
+	if now.autoDuo != shown.autoDuo {
+		h.SetAutoDuoPush(now.autoDuo)
+	}
+	if now.autoHostKey != shown.autoHostKey {
+		h.SetAutoAcceptHostKey(now.autoHostKey)
+	}
 }
 
 func renameJumpAlias(chain, oldAlias, newAlias string) string {
@@ -238,7 +266,7 @@ func (s *uiState) addGroupPrompt() {
 
 func (s *uiState) renameGroupPrompt() {
 	current := s.currentGroup()
-	if current == "" {
+	if current == "" || current == ungroupedNode {
 		s.modal("no group selected — move cursor to a group node first", nil)
 		return
 	}
@@ -278,7 +306,7 @@ func (s *uiState) renameGroupPrompt() {
 
 func (s *uiState) deleteGroupPrompt() {
 	current := s.currentGroup()
-	if current == "" {
+	if current == "" || current == ungroupedNode {
 		s.modal("no group selected — move cursor to a group node first", nil)
 		return
 	}

@@ -216,7 +216,7 @@ func Run(cfg *config.Config, configPath string) (string, Action, []string, error
 			state.enterFilterMode()
 			return nil
 		case 'a':
-			state.openForm("", config.HostConfig{Port: 22})
+			state.openForm("", config.HostConfig{})
 			return nil
 		case 'e':
 			if alias := state.currentAlias(); alias != "" {
@@ -744,13 +744,39 @@ func indexOf(haystack []string, needle string) int {
 }
 
 func centered(p tview.Primitive, width, height int) tview.Primitive {
-	return tview.NewFlex().
-		AddItem(nil, 0, 1, false).
-		AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
-			AddItem(nil, 0, 1, false).
-			AddItem(p, height, 1, true).
-			AddItem(nil, 0, 1, false), width, 1, true).
-		AddItem(nil, 0, 1, false)
+	if form, ok := p.(*tview.Form); ok {
+		escCancels(form)
+	}
+	return &centeredBox{p, width, height}
+}
+
+// centeredBox places a dialog in the middle of the screen and shrinks it to
+// the terminal. A dialog taller than the window lost its first lines and its
+// buttons; a form or a list that fits scrolls to what has the focus.
+type centeredBox struct {
+	tview.Primitive
+	width, height int
+}
+
+func (c *centeredBox) SetRect(x, y, width, height int) {
+	w, h := min(c.width, width), min(c.height, height)
+	c.Primitive.SetRect(x+(width-w)/2, y+(height-h)/2, w, h)
+}
+
+// escCancels makes Esc press the form's Cancel or Back button. tview ignores
+// Esc in a form until it is told what to do.
+func escCancels(form *tview.Form) {
+	for _, label := range []string{"Cancel", "Back"} {
+		i := form.GetButtonIndex(label)
+		if i < 0 {
+			continue
+		}
+		button := form.GetButton(i)
+		form.SetCancelFunc(func() {
+			button.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+		})
+		return
+	}
 }
 
 // resolveWantFullBanner decides whether the user asked for the six-row ASCII

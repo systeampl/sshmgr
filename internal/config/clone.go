@@ -35,6 +35,7 @@ func cloneHost(h HostConfig) HostConfig {
 	h.Snippets = cloneSnippets(h.Snippets)
 	h.SSHOptions = append([]string(nil), h.SSHOptions...)
 	h.LoginStepsAuto = cloneBool(h.LoginStepsAuto)
+	h.RootExec = cloneBool(h.RootExec)
 	h.KVM = cloneKVM(h.KVM)
 	return h
 }
@@ -45,6 +46,7 @@ func cloneGroup(g GroupDefaults) GroupDefaults {
 	g.AutoAcceptHostKey = cloneBool(g.AutoAcceptHostKey)
 	g.LoginSteps = append([]LoginStep(nil), g.LoginSteps...)
 	g.LoginStepsAuto = cloneBool(g.LoginStepsAuto)
+	g.RootExec = cloneBool(g.RootExec)
 	g.KVM = cloneKVM(g.KVM)
 	g.Tags = append([]string(nil), g.Tags...)
 	g.ForwardAgent = cloneBool(g.ForwardAgent)

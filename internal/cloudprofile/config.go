@@ -136,7 +136,7 @@ func Resolve(config *Config, requested string) (string, Profile, error) {
 		name = config.ActiveProfile
 	}
 	if name == "" {
-		return "", Profile{}, errors.New("no active Cloud profile; run `sshmgr cloud login PROFILE ...`")
+		return "", Profile{}, errors.New("no active Cloud profile; run `sshmgr login`")
 	}
 	profile, ok := config.Profiles[name]
 	if !ok {

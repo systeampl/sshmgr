@@ -310,6 +310,10 @@ func (s *uiState) persistAnimLevel() {
 	s.cfg = next
 }
 
+// ungroupedNode is the tree node for hosts without a group. It is not a group:
+// no command accepts it after --group and it cannot be renamed or deleted.
+const ungroupedNode = "(ungrouped)"
+
 // refreshTree rebuilds the tree view from the current config and filter.
 // Hosts are placed under the first group in their `groups:` list; additional
 // groups become tags visible after the alias. Hosts with no group land in
@@ -332,7 +336,7 @@ func (s *uiState) refreshTree(focusAlias string) {
 			continue
 		}
 		h := s.cfg.Hosts[alias]
-		key := "(ungrouped)"
+		key := ungroupedNode
 		if len(h.Groups) > 0 {
 			key = h.Groups[0]
 		}

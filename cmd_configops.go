@@ -30,7 +30,7 @@ import (
 func cmdLint(args []string) {
 	fs := flag.NewFlagSet("lint", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	_ = fs.Parse(args)
+	parseFlagsOnly(fs, args)
 	cfg, _, err := config.Load()
 	if err != nil {
 		fatal(err.Error())
@@ -67,8 +67,7 @@ func cmdImport(args []string) {
 	group := fs.String("group", "", "assign imported hosts to this group")
 	only := fs.String("only", "", "comma-separated glob patterns — import only matching aliases (ssh-config)")
 	dryRun := fs.Bool("dry-run", false, "show what would be imported, write nothing")
-	_ = fs.Parse(args[1:])
-	pos := fs.Args()
+	pos := parseMixed(fs, args[1:])
 
 	var onlyPatterns []string
 	if *only != "" {
@@ -146,7 +145,7 @@ func cmdRotateKey(args []string) {
 	removeOld := fs.Bool("remove-old", false, "remove the old key AFTER the new one verifies")
 	dryRun := fs.Bool("dry-run", false, "show what would happen, change nothing")
 	parallel := fs.Int("p", 6, "maximum concurrent connections")
-	_ = fs.Parse(args)
+	parseFlagsOnly(fs, args)
 
 	if *newKey == "" {
 		fatal("rotate-key requires --new-key <path-to-new-private-key>")
@@ -464,6 +463,9 @@ func cmdEdit(args []string) {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		fatal(err.Error())
+	}
+	if _, _, err := config.Load(); err != nil {
+		fatal("the saved config does not load, run `sshmgr edit` again: " + err.Error())
 	}
 }
 

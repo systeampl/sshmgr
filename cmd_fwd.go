@@ -247,7 +247,7 @@ func runForward(cfg *config.Config, cfgPath string, h config.HostConfig, alias, 
 
 func cmdFwdLs(args []string) {
 	fs := flag.NewFlagSet("fwd ls", flag.ExitOnError)
-	_ = fs.Parse(args)
+	parseFlagsOnly(fs, args)
 	cfg, _, err := config.Load()
 	if err != nil {
 		fatal(err.Error())
@@ -283,11 +283,11 @@ func cmdFwdLs(args []string) {
 func cmdFwdRun(args []string) {
 	fs := flag.NewFlagSet("fwd run", flag.ExitOnError)
 	detach := fs.Bool("d", false, "run the forward in the background; parent returns immediately with PID + log path")
-	_ = fs.Parse(args)
-	if len(fs.Args()) != 1 {
+	pos := parseMixed(fs, args)
+	if len(pos) != 1 {
 		fatal("usage: sshmgr fwd run [-d] <name>")
 	}
-	name := fs.Arg(0)
+	name := pos[0]
 	if *detach && os.Getenv("SSHMGR_FWD_DAEMON") != "1" {
 		runDetached(append([]string{"run"}, args...))
 		return
@@ -318,11 +318,11 @@ func cmdFwdAdd(args []string) {
 	typeFlag := fs.String("type", "", "forward type: L | R | D")
 	specFlag := fs.String("spec", "", "spec (e.g. `3000:internal:3000` or `1080`)")
 	descFlag := fs.String("description", "", "optional description")
-	_ = fs.Parse(args)
-	if len(fs.Args()) != 1 {
+	pos := parseMixed(fs, args)
+	if len(pos) != 1 {
 		fatal("usage: sshmgr fwd add <name> --alias A --type L|R|D --spec SPEC [--description TEXT]")
 	}
-	name := fs.Arg(0)
+	name := pos[0]
 	profile := config.ForwardProfile{
 		Alias: *aliasFlag, Type: *typeFlag, Spec: *specFlag, Description: *descFlag,
 	}
@@ -372,7 +372,7 @@ func cmdFwdRm(args []string) {
 
 func cmdFwdActive(args []string) {
 	fs := flag.NewFlagSet("fwd active", flag.ExitOnError)
-	_ = fs.Parse(args)
+	parseFlagsOnly(fs, args)
 	entries, err := fwdregistry.List()
 	if err != nil {
 		fatal(err.Error())

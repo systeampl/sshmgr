@@ -94,24 +94,32 @@ type LoginEntry struct {
 	Alias  string `yaml:"alias"`
 	Action string `yaml:"action"`
 	When   string `yaml:"when"`
+	// Root marks a command run through --root. CommandHash is the SHA-256 of
+	// that command, its text is never stored.
+	Root        bool   `yaml:"root,omitempty"`
+	CommandHash string `yaml:"command_hash,omitempty"`
 }
 
 // GroupDefaults are inherited by hosts that list the group in their `groups:` field.
 // Host-level fields override group fields. Tags are merged (union, deduplicated).
 type GroupDefaults struct {
-	User              string       `yaml:"user,omitempty"`
-	Port              int          `yaml:"port,omitempty"`
-	Key               string       `yaml:"key,omitempty"`
-	Password          string       `yaml:"password,omitempty"`
-	PasswordEnv       string       `yaml:"password_env,omitempty"`
-	PasswordKeyring   string       `yaml:"password_keyring,omitempty"`
-	PasswordCmd       string       `yaml:"password_cmd,omitempty"`
-	PasswordPrompt    *bool        `yaml:"password_prompt,omitempty"`
-	AutoDuoPush       *bool        `yaml:"auto_duo_push,omitempty"`
-	AutoAcceptHostKey *bool        `yaml:"auto_accept_host_key,omitempty"`
-	ProxyJump         string       `yaml:"proxy_jump,omitempty"`
-	ProxyCommand      string       `yaml:"proxy_command,omitempty"`
-	Become            BecomeConfig `yaml:"become,omitempty"`
+	User              string `yaml:"user,omitempty"`
+	Port              int    `yaml:"port,omitempty"`
+	Key               string `yaml:"key,omitempty"`
+	Password          string `yaml:"password,omitempty"`
+	PasswordEnv       string `yaml:"password_env,omitempty"`
+	PasswordKeyring   string `yaml:"password_keyring,omitempty"`
+	PasswordCmd       string `yaml:"password_cmd,omitempty"`
+	PasswordPrompt    *bool  `yaml:"password_prompt,omitempty"`
+	AutoDuoPush       *bool  `yaml:"auto_duo_push,omitempty"`
+	AutoAcceptHostKey *bool  `yaml:"auto_accept_host_key,omitempty"`
+	ProxyJump         string `yaml:"proxy_jump,omitempty"`
+	ProxyCommand      string `yaml:"proxy_command,omitempty"`
+	// ProxyReuse keeps the ssh connection of proxy_command open for this long
+	// after its last use ("10m"), so the next connect needs no new login or MFA
+	// push on the jump host. Empty or "0" → off.
+	ProxyReuse string       `yaml:"proxy_reuse,omitempty"`
+	Become     BecomeConfig `yaml:"become,omitempty"`
 	// LoginSteps is inherited by every host in the group that does not define
 	// its own login_steps (and has not set login_steps_none). Lets a whole
 	// fleet share one su/sudo escalation chain.
@@ -124,6 +132,8 @@ type GroupDefaults struct {
 	// EscalateKey overrides the in-session escalation escape character (default
 	// "~", OpenSSH-style, recognised only at line start).
 	EscalateKey string `yaml:"escalate_key,omitempty"`
+	// RootExec allows `connect --root` and `exec --root` on the group's hosts.
+	RootExec *bool `yaml:"root_exec,omitempty"`
 	// KVM is the out-of-band controller, inherited by hosts without their own.
 	KVM                 *KVMConfig `yaml:"kvm,omitempty"`
 	Tags                []string   `yaml:"tags,omitempty"`
@@ -176,6 +186,7 @@ type HostConfig struct {
 	Alias        string   `yaml:"-" json:"-"`
 	ProxyJump    string   `yaml:"proxy_jump,omitempty" json:"proxy_jump,omitempty"`
 	ProxyCommand string   `yaml:"proxy_command,omitempty" json:"proxy_command,omitempty"`
+	ProxyReuse   string   `yaml:"proxy_reuse,omitempty" json:"proxy_reuse,omitempty"` // see GroupDefaults
 	Groups       []string `yaml:"groups,omitempty" json:"groups,omitempty"`
 	Tags         []string `yaml:"tags,omitempty" json:"tags,omitempty"`
 	// Pinned floats the host to the top of the TUI host list.
@@ -195,6 +206,9 @@ type HostConfig struct {
 	LoginStepsAuto *bool `yaml:"login_steps_auto,omitempty" json:"login_steps_auto,omitempty"`
 	// EscalateKey overrides the escalation escape character (default "~").
 	EscalateKey string `yaml:"escalate_key,omitempty" json:"escalate_key,omitempty"`
+	// RootExec allows --root on this host: nil or false → refused. A value here
+	// wins over the group's.
+	RootExec *bool `yaml:"root_exec,omitempty" json:"root_exec,omitempty"`
 	// KVM is this host's out-of-band controller (inherited from group if unset).
 	KVM      *KVMConfig `yaml:"kvm,omitempty" json:"kvm,omitempty"`
 	Commands []string   `yaml:"commands,omitempty" json:"commands,omitempty"`
@@ -602,6 +616,12 @@ func (c *Config) ResolveHost(alias string) (HostConfig, bool) {
 		}
 		if len(h.LoginSteps) == 0 && !h.LoginStepsNone {
 			h.LoginSteps = g.LoginSteps
+		}
+		if h.ProxyReuse == "" {
+			h.ProxyReuse = g.ProxyReuse
+		}
+		if h.RootExec == nil {
+			h.RootExec = g.RootExec
 		}
 		if h.LoginStepsAuto == nil {
 			h.LoginStepsAuto = g.LoginStepsAuto

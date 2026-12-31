@@ -52,8 +52,7 @@ func cmdFiles(args []string) {
 func cmdSCP(args []string) {
 	fs := flag.NewFlagSet("scp", flag.ExitOnError)
 	recursive := fs.Bool("r", false, "recurse into directories")
-	_ = fs.Parse(args)
-	pos := fs.Args()
+	pos := parseMixed(fs, args)
 	if len(pos) != 2 {
 		fatal("usage: sshmgr scp [-r] <src> <dst>   (one of src/dst is alias:/path)")
 	}

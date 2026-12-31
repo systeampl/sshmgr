@@ -156,6 +156,10 @@ func dialViaProxyCommand(h config.HostConfig) (*ssh.Client, error) {
 	expanded = strings.ReplaceAll(expanded, "%p", fmt.Sprintf("%d", h.Port))
 	statusf("[sshmgr] proxy_command: %s\n", expanded)
 
+	pcmd, err := reuseProxy(pcmd, h.ProxyReuse)
+	if err != nil {
+		return nil, err
+	}
 	cmd, err := buildProxyCommand(pcmd, h.Host, h.Port)
 	if err != nil {
 		return nil, err
@@ -952,7 +956,7 @@ func InteractiveShell(client *ssh.Client, h config.HostConfig, steps []config.Lo
 // manual mode's passwordless-sudo heuristic: automatic mode requires the
 // configured prompt or a hard timeout and never advances on mere silence.
 func runLoginChain(steps []config.LoginStep, h config.HostConfig, stdin io.Writer, insp *expectInspector) error {
-	return runEscalation(steps, h, stdin, insp, 0, nil)
+	return escalateOnPTY(steps, h, stdin, insp, 0, false, nil)
 }
 
 func shellQuote(s string) string {
@@ -1079,7 +1083,7 @@ type cmdConn struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
-	done   chan error
+	done   chan struct{} // closed when the subprocess has ended
 	debug  bool
 	remote string // host:port of the SSH target we're tunneling to
 }
@@ -1100,13 +1104,13 @@ func newCmdConn(cmd *exec.Cmd, remoteAddr string) (*cmdConn, error) {
 		stdout.Close()
 		return nil, fmt.Errorf("start proxy_command: %w", err)
 	}
-	c := &cmdConn{cmd: cmd, stdin: stdin, stdout: stdout, done: make(chan error, 1), debug: debugEnabled(), remote: remoteAddr}
+	c := &cmdConn{cmd: cmd, stdin: stdin, stdout: stdout, done: make(chan struct{}), debug: debugEnabled(), remote: remoteAddr}
 	if c.debug {
 		fmt.Fprintf(os.Stderr, "[cmdconn] subprocess started (pid=%d)\n", cmd.Process.Pid)
 	}
 	go func() {
 		err := cmd.Wait()
-		c.done <- err
+		close(c.done)
 		if c.debug {
 			fmt.Fprintf(os.Stderr, "[cmdconn] subprocess exited: %v\n", err)
 		}

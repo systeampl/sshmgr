@@ -69,6 +69,18 @@ jobs:
       - name: Verify key rotation against an isolated OpenSSH server
         run: ./integration/rotate/test.sh
 
+  root-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Verify root escalation through su and sudo
+        run: ./integration/root/test.sh
+
   openssh-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15

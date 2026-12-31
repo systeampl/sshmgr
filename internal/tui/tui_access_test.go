@@ -535,6 +535,8 @@ func TestAccessMenuAndCloudHistoryFormsRenderOnSmallTerminal(t *testing.T) {
 	assertScreenContains("Audit current scope", "Review latest audit", "Publish evidence", "Invite an identity", "Review pending requests", "Approve a request", "Reconcile access", "Revoke desired access", "Advanced tools")
 	state.pages.RemovePage("accessmenu")
 	state.openAdvancedAccessMenu()
+	assertScreenContains("scan current account keys")
+	state.app.GetFocus().(*centeredBox).Primitive.(*tview.List).SetCurrentItem(-1) // 31 rows do not fit in 24: the menu scrolls
 	assertScreenContains("build offboarding report", "check offboarding outcome", "push snapshot to Cloud", "build Cloud workspace history", "inspect Cloud workspace history", "build Cloud ownership history", "inspect Cloud ownership history", "build Cloud offboarding history", "inspect Cloud offboarding history", "build Cloud ingestion bundle", "inspect Cloud ingestion bundle", "manage Cloud profiles", "upload Cloud ingestion bundle", "render Cloud workspace dashboard")
 	state.pages.RemovePage("accessmenu")
 	state.openAccessScanForm("host web", []string{"--host", "web"}, accessScanCurrent)
@@ -550,7 +552,11 @@ func TestAccessMenuAndCloudHistoryFormsRenderOnSmallTerminal(t *testing.T) {
 	assertScreenContains("identity map YAML", "fail on findings", "Run")
 	state.pages.RemovePage("accessreview")
 	state.openCloudPushForm()
-	assertScreenContains("manual API endpoint", "organization slug", "project slug", "ownership review JSON", "ownership history JSON", "offboarding history JSON", "include unverified identity hints")
+	assertScreenContains("manual API endpoint", "organization slug", "project slug", "ownership review JSON", "ownership history JSON", "offboarding history JSON")
+	form := state.pages.GetPage("cloudpush").(*centeredBox).Primitive.(*tview.Form)
+	form.SetFocus(form.GetFormItemCount() + form.GetButtonCount() - 1) // the last button
+	state.app.SetFocus(form)
+	assertScreenContains("include unverified identity hints", "Preview and push snapshot")
 	state.pages.RemovePage("cloudpush")
 	state.openCloudHistoryBuildForm()
 	assertScreenContains("upload plan JSON files", "workspace history JSON", "Build local history")

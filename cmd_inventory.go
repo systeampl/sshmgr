@@ -50,7 +50,11 @@ func cmdHistory(args []string) {
 			return
 		}
 		for _, e := range cfg.LoginHistory {
-			fmt.Printf("%s  %-7s %s\n", e.When, e.Action, e.Alias)
+			fmt.Printf("%s  %-7s %s", e.When, e.Action, e.Alias)
+			if e.Root {
+				fmt.Printf("  root=true %s", e.CommandHash)
+			}
+			fmt.Println()
 		}
 	default:
 		fatal("usage: sshmgr history [transfers|forwards|logins]")
@@ -61,7 +65,7 @@ func cmdList(args []string) {
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
 	groupFilter := fs.String("group", "", "show only hosts in this group")
 	tagFilter := fs.String("tag", "", "show only hosts with this tag")
-	_ = fs.Parse(args)
+	parseFlagsOnly(fs, args)
 
 	cfg, path, err := config.Load()
 	if err != nil {
