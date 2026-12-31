@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/rivo/tview"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -547,5 +548,26 @@ func TestAboutRowsHandlesUnknownBuildInfo(t *testing.T) {
 				t.Errorf("version row = %q, want it to still carry the version", r[1])
 			}
 		}
+	}
+}
+
+func TestUngroupedNodeIsNotAGroup(t *testing.T) {
+	state := newTestState(t, map[string]config.HostConfig{
+		"b": {Host: "b"}, "a": {Host: "a"}, "g1": {Host: "g1", Groups: []string{"g"}},
+	})
+	state.mode, state.tree = modeTree, tview.NewTreeView()
+	state.details = tview.NewTextView()
+	state.refreshTree("")
+	for _, node := range state.tree.GetRoot().GetChildren() {
+		if strings.HasPrefix(node.GetText(), ungroupedNode) {
+			state.tree.SetCurrentNode(node)
+		}
+	}
+	if state.currentGroup() != ungroupedNode {
+		t.Fatalf("the cursor is on %q", state.currentGroup())
+	}
+	_, args, ok := state.scopeSelector()
+	if want := []string{"--host", "a,b"}; !ok || !reflect.DeepEqual(args, want) {
+		t.Fatalf("selector %v (%v), want %v", args, ok, want)
 	}
 }

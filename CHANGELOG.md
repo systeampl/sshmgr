@@ -31,7 +31,23 @@ All notable changes to sshmgr are documented here. The project follows
   content straight into `/existing` and overwrote files with the same name. Use
   `dir/.` to copy the content only.
 - `scp` accepts `host:~/path`.
-- File manager: Esc closes the "Create directory" dialog.
+- Editing a host in the TUI, even only its name, wrote `port: 22` and
+  `auto_duo_push`/`auto_accept_host_key: false` to it and so switched off what it
+  inherits from its groups. The form now shows the inherited values and saves
+  only what was changed.
+- On the "(ungrouped)" node of the TUI tree, run command, audit and playbook ended
+  the TUI with "unknown or empty group". They now work on the hosts without a
+  group, and rename and delete refuse that node.
+- Dialogs fit a small terminal. In 80x24 the edit host dialog had no visible
+  Save button and the help started in the middle.
+- `sshmgr edit` reports a config that no longer loads instead of ending quietly.
+- Esc closes every dialog of the TUI and the file manager. New group, rename,
+  run command, watch, new snippet and port forward ignored it.
+- File manager: after a copy, a delete or a refresh the cursor stays where it was.
+  It jumped to the top, so the next F5 copied something else.
+- File manager: the sync dialog showed the wrong direction for remote to local, and
+  a long list hid the buttons and the direction.
+- The add and edit host dialog no longer draws over its own border.
 - Connections through `proxy_command` often took 3 seconds longer to close.
 
 ## 1.0.1 - 2026-12-28

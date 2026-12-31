@@ -176,6 +176,7 @@ type panel struct {
 	table   *tview.Table
 	entries []fileEntry
 	title   string
+	path    string
 }
 
 func newPanel(title string) *panel {
@@ -194,8 +195,26 @@ func newPanel(title string) *panel {
 	return &panel{frame: f, table: t, title: title}
 }
 
-func (p *panel) setPath(path string) {
+// show fills the panel with the content of path. Reloading the directory that
+// is already shown keeps the cursor on the same entry, or on the same row when
+// that entry is gone. Another directory starts at the top.
+func (p *panel) show(path string, entries []fileEntry) {
+	row := 1
+	if path == p.path {
+		previous, ok := p.selectedEntry()
+		row, _ = p.table.GetSelection()
+		for i, e := range entries {
+			if ok && e.name == previous.name {
+				row = i + 1
+				break
+			}
+		}
+		row = max(1, min(row, len(entries)))
+	}
+	p.path, p.entries = path, entries
 	p.table.SetTitle(fmt.Sprintf(" %s: %s ", p.title, path))
+	populateTable(p.table, entries)
+	p.table.Select(row, 0)
 }
 
 func (p *panel) selectedEntry() (fileEntry, bool) {
@@ -306,9 +325,7 @@ func (fm *fileManager) loadLocal() {
 		fm.flash("local: " + err.Error())
 		entries = nil
 	}
-	fm.local.entries = entries
-	fm.local.setPath(fm.localCwd)
-	populateTable(fm.local.table, entries)
+	fm.local.show(fm.localCwd, entries)
 }
 
 func (fm *fileManager) loadRemote() {
@@ -317,9 +334,7 @@ func (fm *fileManager) loadRemote() {
 		fm.flash("remote: " + err.Error())
 		entries = nil
 	}
-	fm.remote.entries = entries
-	fm.remote.setPath(fm.remoteCwd)
-	populateTable(fm.remote.table, entries)
+	fm.remote.show(fm.remoteCwd, entries)
 }
 
 func readLocalDir(path string) ([]fileEntry, error) {
@@ -678,10 +693,6 @@ func (fm *fileManager) inputPrompt(label, def string, onDone func(string)) {
 			fm.pages.RemovePage("input")
 			fm.app.SetFocus(fm.activeTable())
 		})
-	form.SetCancelFunc(func() {
-		fm.pages.RemovePage("input")
-		fm.app.SetFocus(fm.activeTable())
-	})
 	form.SetBorder(true).SetBorderColor(theme.Current.Primary).SetTitle(" " + label + " ").SetTitleColor(theme.Current.Primary)
 	form.SetButtonBackgroundColor(theme.Current.Primary).SetButtonTextColor(theme.Current.Inverse)
 	fm.pages.AddPage("input", centered(form, 60, 7), true, true)
@@ -736,20 +747,7 @@ func (fm *fileManager) syncPrompt() {
 		return
 	}
 
-	var b strings.Builder
-	for i, p := range plan {
-		if i >= 100 {
-			fmt.Fprintf(&b, "\n... and %d more", len(plan)-i)
-			break
-		}
-		fmt.Fprintf(&b, "%s%s\n", p.kind, p.rel)
-	}
-	dirArrow := "→"
-	if dir == "down" {
-		dirArrow = "←"
-	}
-	text := fmt.Sprintf("Sync %s %s %s\n%d entries will copy:\n\n%s",
-		srcRoot, dirArrow, dstRoot, len(plan), b.String())
+	text := syncText(srcRoot, dstRoot, plan)
 
 	modal := tview.NewModal().
 		SetText(text).
@@ -763,6 +761,23 @@ func (fm *fileManager) syncPrompt() {
 			go fm.runSync(dir, srcRoot, dstRoot, plan)
 		})
 	fm.pages.AddPage("sync", modal, true, true)
+}
+
+// syncListed is how many entries the sync dialog names. A longer list pushes
+// the direction, the count and the buttons off the screen.
+const syncListed = 10
+
+func syncText(srcRoot, dstRoot string, plan []syncEntry) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Sync %s → %s\n%d entries will copy:\n\n", srcRoot, dstRoot, len(plan))
+	for i, p := range plan {
+		if i == syncListed {
+			fmt.Fprintf(&b, "... and %d more", len(plan)-i)
+			break
+		}
+		fmt.Fprintf(&b, "%s%s\n", p.kind, p.rel)
+	}
+	return b.String()
 }
 
 type syncEntry struct {

@@ -464,6 +464,9 @@ func cmdEdit(args []string) {
 	if err := cmd.Run(); err != nil {
 		fatal(err.Error())
 	}
+	if _, _, err := config.Load(); err != nil {
+		fatal("the saved config does not load, run `sshmgr edit` again: " + err.Error())
+	}
 }
 
 // splitEditorCommand accepts conventional VISUAL/EDITOR values such as
