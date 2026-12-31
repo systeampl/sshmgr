@@ -813,6 +813,9 @@ host can opt out of its group with `root_exec: false`. sshmgr versions without
   for more than 5 hosts, and starts nowhere if one of the hosts would refuse.
 - `sshmgr history logins` shows the time, the alias, `root=true` and the SHA-256
   of the command, not its text.
+- The command is not written to root's shell history on the host. Like every
+  argument, it is visible in the process list and in the shell history of your
+  own machine, so do not put passwords or tokens in it.
 
 **Fewer MFA pushes on the jump host.** With `proxy_reuse: 10m` on a group or a
 host, sshmgr asks the `ssh` in `proxy_command` to keep its connection open for 10

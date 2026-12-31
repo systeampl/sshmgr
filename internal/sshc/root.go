@@ -188,9 +188,10 @@ func printMarker(name, nonce, suffix string) string {
 	return `printf '\n__SSHMGR_%s_%s` + suffix + `\n' ` + name + " " + nonce
 }
 
-// rootSetupLine turns echo off and reports whether the shell is root.
+// rootSetupLine turns echo and the shell history off and reports whether the
+// shell is root. The subshell is a test: dash and zsh have no such option.
 func rootSetupLine(nonce string) string {
-	return `stty -echo -onlcr 2>/dev/null; if [ "$(id -u)" = 0 ]; then ` +
+	return `unset HISTFILE; (set +o history) 2>/dev/null && set +o history; stty -echo -onlcr 2>/dev/null; if [ "$(id -u)" = 0 ]; then ` +
 		printMarker("READY", nonce, "") + `; else ` + printMarker("DENIED", nonce, "") + "; fi\n"
 }
 

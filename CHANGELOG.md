@@ -3,7 +3,7 @@
 All notable changes to sshmgr are documented here. The project follows
 [Semantic Versioning](https://semver.org/) once release tags are published.
 
-## Unreleased
+## 1.1.0 - 2026-12-31
 
 ### Features
 
@@ -11,7 +11,7 @@ All notable changes to sshmgr are documented here. The project follows
   command as root through the host's `login_steps`, the same chain as `~r`, and
   return its output and exit code. Off by default, enable it with
   `root_exec: true`. Passwords come only from the keyring. The history keeps the
-  SHA-256 of the command. `exec --root` runs one host at a time unless `-p` is
+  SHA-256 of the command and the shell history on the host stays untouched. `exec --root` runs one host at a time unless `-p` is
   given and needs `--yes` for more than 5 hosts.
 - `proxy_reuse: 10m` keeps the `ssh` connection of `proxy_command` open, so the
   next connections send no new MFA push on the jump host. Off by default.

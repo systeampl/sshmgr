@@ -161,6 +161,31 @@ func TestIntegrationRootLargeOutput(t *testing.T) {
 	}
 }
 
+// The command may hold a token, so it must not stay in root's shell history,
+// also when the shell appends to the file after every command.
+func TestIntegrationRootLeavesNoShellHistory(t *testing.T) {
+	env, _ := itConfig(t)
+	container := os.Getenv("SSHMGR_IT_CONTAINER")
+	setup := `printf 'PROMPT_COMMAND="history -a"\n' >> /root/.bashrc; echo kept >> /root/.bash_history`
+	if out, err := exec.Command("docker", "exec", container, "sh", "-c", setup).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	for _, command := range []string{"TOKEN=hist0ry true", "true\nTOKEN=hist0ry true"} {
+		cmd := exec.Command(os.Args[0], "connect", "direct", "--root", command)
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	out, err := exec.Command("docker", "exec", container, "cat", "/root/.bash_history").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := string(out); !strings.Contains(h, "kept") || strings.Contains(h, "hist0ry") || strings.Contains(h, "eval") {
+		t.Errorf("root's history: %q", h)
+	}
+}
+
 type itBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
