@@ -22,7 +22,10 @@ func RenderAnsible(plan *Plan) (string, error) {
 		fmt.Fprintf(&out, "    - name: Verify immutable authorized_keys baseline\n      ansible.builtin.shell: %s\n      register: sshmgr_baseline\n      changed_when: false\n      failed_when: sshmgr_baseline.stdout != %s\n", yamlString(command), yamlString(change.PreconditionSHA256))
 		for _, operation := range change.Operations {
 			if operation.Action == "add" {
-				line := strings.TrimSpace(operation.PublicKey) + " " + operation.Marker
+				line, err := grantLine(operation)
+				if err != nil {
+					return "", err
+				}
 				fmt.Fprintf(&out, "    - name: Add managed grant %s\n      ansible.builtin.lineinfile:\n        path: %s\n        line: %s\n        create: true\n        mode: %s\n", yamlString(operation.GrantID), yamlString(change.Path), yamlString(line), yamlString(planMode(change.Mode)))
 			} else {
 				regexp := `(^|\\s)` + operation.Marker + `(\\s|$)`

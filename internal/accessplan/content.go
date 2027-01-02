@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"strings"
+	"unicode"
 
 	"github.com/systeampl/sshmgr/internal/access"
 	"golang.org/x/crypto/ssh"
@@ -52,10 +53,33 @@ func ApplyContent(before []byte, change FileChange) ([]byte, error) {
 		if len(after) > 0 && after[len(after)-1] != '\n' {
 			after = append(after, '\n')
 		}
-		line := strings.TrimSpace(operation.PublicKey) + " " + operation.Marker + "\n"
-		after = append(after, line...)
+		line, err := grantLine(operation)
+		if err != nil {
+			return nil, err
+		}
+		after = append(after, line+"\n"...)
 	}
 	return after, nil
+}
+
+// grantLine returns the line for a grant. The plan shows only the fingerprint, so the text
+// from the Cloud has to be that one key. Another line or an option would let in more.
+func grantLine(operation Operation) (string, error) {
+	if strings.ContainsFunc(operation.GrantID, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return "", errors.New("the ID has spaces or control characters")
+	}
+	line := strings.TrimSpace(operation.PublicKey)
+	if strings.ContainsFunc(line, unicode.IsControl) {
+		return "", errors.New("the public key has more than one line or control characters")
+	}
+	key, _, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || ssh.FingerprintSHA256(key) != operation.Fingerprint {
+		return "", errors.New("the public key does not match the fingerprint")
+	}
+	if len(options) > 0 {
+		return "", errors.New("the public key has authorized_keys options in front of it")
+	}
+	return line + " " + operation.Marker, nil
 }
 
 func splitLinesVerbatim(data []byte) [][]byte {

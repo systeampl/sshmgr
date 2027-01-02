@@ -3,6 +3,18 @@
 All notable changes to sshmgr are documented here. The project follows
 [Semantic Versioning](https://semver.org/) once release tags are published.
 
+## 1.1.1 - 2027-01-02
+
+### Security
+
+- If you give people access through sshmgr Cloud, please update. `access sync`,
+  `access apply` and `access export ansible` wrote the text of a public key to
+  `authorized_keys` without checking all of it. Somebody in control of the Cloud could give
+  themselves access that the plan did not show. sshmgr now refuses such a plan.
+  The update does not clean up hosts. If you have used these commands, look through
+  `authorized_keys` on those hosts and remove by hand what you do not know;
+  `access revoke` and `access sync` do not remove such entries.
+
 ## 1.1.0 - 2026-12-31
 
 ### Features
