@@ -3,14 +3,17 @@
 All notable changes to sshmgr are documented here. The project follows
 [Semantic Versioning](https://semver.org/) once release tags are published.
 
-## Unreleased
+## 1.1.1 - 2027-01-02
 
 ### Security
 
-- `access sync`, `access apply` and `access export ansible` wrote the public key and the ID
-  of a grant as the Cloud sent them. Somebody in control of that service could add a second
-  key, a certificate authority or an option to `authorized_keys`, while the plan showed
-  only the one key. A plan with such a grant is refused now.
+- If you give people access through sshmgr Cloud: `access sync`, `access apply` and
+  `access export ansible` wrote a public key to `authorized_keys` exactly as the Cloud sent
+  it. Somebody in control of the Cloud could add a second key, a certificate authority or an
+  option that way, while the plan showed only the one key. sshmgr now refuses such a plan
+  and names the access; `sshmgr access revoke` takes it back.
+  If you have used these commands, look in `authorized_keys` on those hosts for lines that
+  you do not know.
 
 ## 1.1.0 - 2026-12-31
 

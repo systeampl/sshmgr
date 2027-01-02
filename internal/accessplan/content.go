@@ -77,7 +77,7 @@ func grantLine(operation Operation) (string, error) {
 		return "", errors.New("the public key does not match the fingerprint")
 	}
 	if len(options) > 0 {
-		return "", errors.New("the public key has options of authorized_keys with it")
+		return "", errors.New("the public key has authorized_keys options in front of it")
 	}
 	return line + " " + operation.Marker, nil
 }
