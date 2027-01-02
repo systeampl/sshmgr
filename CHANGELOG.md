@@ -3,6 +3,15 @@
 All notable changes to sshmgr are documented here. The project follows
 [Semantic Versioning](https://semver.org/) once release tags are published.
 
+## Unreleased
+
+### Security
+
+- `access sync`, `access apply` and `access export ansible` wrote the public key and the ID
+  of a grant as the Cloud sent them. Somebody in control of that service could add a second
+  key, a certificate authority or an option to `authorized_keys`, while the plan showed
+  only the one key. A plan with such a grant is refused now.
+
 ## 1.1.0 - 2026-12-31
 
 ### Features

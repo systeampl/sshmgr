@@ -20,7 +20,6 @@ import (
 	"github.com/systeampl/sshmgr/cloudcontract"
 	"github.com/systeampl/sshmgr/internal/access"
 	"github.com/systeampl/sshmgr/internal/config"
-	"golang.org/x/crypto/ssh"
 )
 
 const SchemaVersion = "1"
@@ -356,9 +355,8 @@ func Validate(plan *Plan, now time.Time) error {
 				return errors.New("access plan contains an invalid managed operation")
 			}
 			if operation.Action == "add" {
-				key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(operation.PublicKey))
-				if err != nil || ssh.FingerprintSHA256(key) != operation.Fingerprint {
-					return errors.New("access plan addition public key does not match its fingerprint")
+				if _, err := grantLine(operation); err != nil {
+					return fmt.Errorf("grant %q for %q on %s: %w", operation.GrantID, operation.Identity, change.Host, err)
 				}
 			}
 		}
