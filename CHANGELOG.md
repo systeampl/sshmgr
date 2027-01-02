@@ -13,7 +13,7 @@ All notable changes to sshmgr are documented here. The project follows
   themselves access that the plan did not show. sshmgr now refuses such a plan.
   The update does not clean up hosts. If you have used these commands, look through
   `authorized_keys` on those hosts and remove by hand what you do not know;
-  `access revoke` and `access sync` do not find such entries.
+  `access revoke` and `access sync` do not remove such entries.
 
 ## 1.1.0 - 2026-12-31
 
